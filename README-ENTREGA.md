@@ -1,16 +1,17 @@
 # Medly — Entrega parcial de arquitectura HA y frontend
 
-Este documento reúne los cambios del prototipo de interfaz y la propuesta de
-arquitectura extendida. El [README principal](README.md) conserva las
+Este documento reúne los cambios del prototipo de interfaz y la implementación
+actual de alta disponibilidad. El [README principal](README.md) conserva las
 instrucciones generales del proyecto.
 
 ## Estado de la entrega
 
 El repositorio contiene una implementación académica de alta disponibilidad:
-HAProxy distribuye las peticiones entre dos gateways, MongoDB utiliza un Replica
-Set de tres nodos y PostgreSQL almacena las citas en cuatro particiones hash.
-Todo se ejecuta en un único host, por lo que las zonas de disponibilidad del
-informe son lógicas y no protegen frente a la caída completa del computador.
+HAProxy distribuye las peticiones entre dos gateways; PostgreSQL usa tres nodos
+Patroni, quorum etcd y un endpoint SQL HAProxy; MongoDB usa dos shards replicados,
+tres config servers y dos routers `mongos`. B y C todavía ejecutan una instancia
+cada uno. Todo se ejecuta en un único host, por lo que no se protege frente a la
+caída completa del computador.
 
 ## Inicio rápido
 
@@ -23,11 +24,13 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Si ya se ejecutó una versión anterior, el servicio `db-init` migra la tabla
-existente sin borrar sus filas: conserva la tabla original como
-`citas_legacy`, crea `citas` particionada y copia los registros. El comando
-`docker compose down -v` solo debe usarse cuando se quiera borrar de forma
-intencional toda la información local.
+El clúster nuevo utiliza volúmenes `pg1_data`–`pg3_data`; el volumen `pgdata`
+del Compose anterior no se borra ni se conecta automáticamente al clúster.
+Exporta e importa cualquier dato previo antes de cambiar de topología. Una vez
+que los datos estén en el clúster activo, `db-init` migra una tabla `citas`
+antigua dentro de la base actual: la conserva como `citas_legacy`, crea la
+versión particionada y copia las filas. El comando `docker compose down -v` solo
+debe usarse cuando se quiera borrar intencionalmente los volúmenes activos.
 
 Abre el panel en <http://localhost:3000>. El gateway también está publicado en
 <http://localhost:8081> para consultas directas.
@@ -65,9 +68,10 @@ HAProxy dentro de la red Docker, así el navegador usa un único origen.
 - **Failover:** HAProxy retira un gateway que falle sus comprobaciones HTTP y
   continúa enviando tráfico al gateway saludable.
 
-El Replica Set de MongoDB realiza la elección de un nuevo primario si el nodo
-actual deja de estar disponible y conserva las escrituras con confirmación de
-mayoría.
+Cada Replica Set de MongoDB elige un nuevo primario si el actual deja de estar
+disponible y conserva las escrituras con confirmación de mayoría. Patroni
+promueve un secundario PostgreSQL y el endpoint SQL estable redirige conexiones
+nuevas al primario.
 
 ## Cambios en el backend para el panel
 
@@ -137,10 +141,12 @@ curl http://localhost:8081/api/auditoria/eventos
 
 La explicación vigente se encuentra en
 [`docs/segundo-entregable.md`](docs/segundo-entregable.md). El Compose implementa
-un HAProxy, dos gateways sin estado, un módulo de dominio, un módulo de auditoría,
-PostgreSQL con cuatro particiones y un Replica Set MongoDB de tres miembros. El
-sharding de auditorías mediante `{ citaId: "hashed" }` se mantiene como diseño
-futuro y no se presenta como una característica desplegada.
+un HAProxy para la API, dos gateways sin estado, un módulo de dominio y un módulo
+de auditoría. PostgreSQL tiene tres nodos Patroni con etcd y HAProxy; la tabla de
+citas usa cuatro particiones. MongoDB tiene dos shards de tres miembros, tres
+config servers, dos routers y una colección `eventos_auditoria` fragmentada por
+`{ citaId: 1 }`. El endpoint estable PostgreSQL y los failovers deben validarse
+con Docker Compose en un host que disponga de Docker.
 
 ## Diagramas PlantUML
 
@@ -157,5 +163,6 @@ plantuml -tsvg docs/diagramas/*.puml
 ## Alcance pendiente
 
 Queda ejecutar los blueprints incluidos en el informe y completar TPS, latencia
-p95/p99, errores y RTO con resultados reales. El sharding físico de MongoDB no
-forma parte de esta entrega.
+p95/p99, errores, RTO/RPO e integridad con resultados reales. Las réplicas de B y C
+todavía deben agregarse y balancearse. También falta instrumentar y mostrar en
+el dashboard los cambios reales de rol/failover de las bases de datos.

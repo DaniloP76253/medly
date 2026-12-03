@@ -27,9 +27,11 @@ los mismos servicios internos, por lo que una petición puede ser atendida por
 cualquiera de ellos sin depender de información almacenada localmente.
 
 El Módulo B conserva la lógica de negocio y utiliza PostgreSQL para almacenar
-las citas médicas. La tabla de citas se divide mediante particionamiento hash.
-El Módulo C registra los eventos de auditoría en un Replica Set de MongoDB de
-tres miembros, compuesto por un nodo primario y dos secundarios.
+las citas médicas. Tres nodos PostgreSQL son gestionados por Patroni, con un
+quorum etcd de tres miembros y un HAProxy SQL como endpoint estable. La tabla de
+citas se divide mediante particionamiento hash. El Módulo C registra los
+eventos de auditoría en MongoDB mediante dos routers `mongos`, dos shards de
+tres miembros y un Replica Set de tres miembros para la configuración.
 
 [Ver código PlantUML de la topología extendida](diagramas/arquitectura-simple.puml).
 
@@ -45,24 +47,22 @@ Los componentes de la solución son los siguientes:
 | HAProxy | HAProxy | Punto de entrada, balanceo y detección de gateways caídos. |
 | Módulo A | Node.js y Express | Validación, enrutamiento y coordinación de las solicitudes. |
 | Módulo B | Python y FastAPI | Reglas de negocio y gestión de citas médicas. |
-| PostgreSQL | PostgreSQL 16 | Persistencia transaccional y particionamiento de citas. |
+| PostgreSQL | PostgreSQL 16, Patroni, etcd y HAProxy | Persistencia, elección automática del primario y endpoint estable. |
 | Módulo C | Java y Spring Boot | Registro y consulta de eventos de auditoría. |
-| MongoDB | Replica Set de tres nodos | Persistencia replicada de la auditoría. |
+| MongoDB | MongoDB sharded cluster | Persistencia distribuida y replicada de la auditoría. |
 | Docker Compose | Docker | Ejecución y red interna de los contenedores. |
 
-HAProxy será el único servicio de la API publicado para los clientes. Los
-gateways y los demás componentes se comunicarán por nombres de servicio dentro
-de la red de Docker, sin utilizar direcciones IP fijas. El frontend podrá seguir
-publicándose de manera independiente para la demostración visual.
+HAProxy publica la API. El endpoint HAProxy de PostgreSQL solo es accesible en
+la red interna y los gateways y demás componentes se comunican por nombres de
+servicio dentro de las redes Docker segmentadas. El frontend se publica en el
+puerto 3000.
 
 ## 2. Alta disponibilidad y escalabilidad
 
-La estrategia se concentra en mecanismos pequeños y comprobables. La
-disponibilidad de la aplicación se obtiene mediante dos gateways y la exclusión
-automática de instancias no saludables. La disponibilidad de la auditoría se
-apoya en la replicación nativa de MongoDB. Para el crecimiento de los datos se
-implementa particionamiento en PostgreSQL y se define una estrategia futura de
-sharding para MongoDB.
+La disponibilidad de la capa de entrada se obtiene mediante dos gateways y la
+exclusión automática de instancias no saludables. PostgreSQL usa Patroni/etcd y
+MongoDB replica cada shard; el sharding MongoDB distribuye la colección de
+auditoría entre dos shards.
 
 ### 2.1 Balanceo de carga y enrutamiento
 
@@ -126,15 +126,11 @@ reintentar la operación cuando corresponda.
 
 #### Replicación de MongoDB
 
-La base de auditoría utilizará un Replica Set con tres miembros:
-
-- Un nodo primario, encargado de recibir las escrituras.
-- Dos nodos secundarios, que mantienen copias de los eventos.
-
-Si el primario deja de estar disponible, los miembros restantes realizan una
-elección y uno de los secundarios elegibles asume el rol de primario. El Módulo
-C utilizará una cadena de conexión que incluya los miembros del Replica Set y
-las opciones `retryWrites=true` y `writeConcern=majority`.
+La base de auditoría usa dos shards, cada uno respaldado por un Replica Set de
+tres miembros, además de un Replica Set separado de tres config servers. Si un
+primario de shard deja de estar disponible, sus miembros restantes realizan una
+elección. El Módulo C conecta a los dos routers `mongos` y usa
+`retryWrites=true` y `writeConcern=majority`.
 
 `writeConcern=majority` permite considerar confirmada una escritura cuando la
 mayoría de los miembros la ha aceptado. Esto reduce el riesgo de perder eventos
@@ -147,9 +143,9 @@ de auditoría es gestionada por MongoDB y su controlador de conexión.
 
 #### Prevención de split-brain
 
-MongoDB utiliza la mayoría de votos del Replica Set para elegir un primario. Si
+Cada Replica Set MongoDB utiliza la mayoría de votos para elegir un primario. Si
 un grupo aislado no reúne la mayoría, no puede mantener o elegir un nodo primario
-capaz de confirmar escrituras. En un conjunto de tres miembros se necesitan al
+capaz de confirmar escrituras. En cada conjunto de tres miembros se necesitan al
 menos dos miembros comunicados para realizar una elección válida.
 
 ### 2.3 Particionamiento y sharding
@@ -179,29 +175,27 @@ Si el volumen creciera, el reequilibrio requeriría crear una nueva tabla
 particionada y migrar los datos de forma controlada. Cuatro particiones son
 suficientes para demostrar el concepto sin añadir complejidad innecesaria.
 
-#### Estrategia de sharding para MongoDB
+#### Sharding de MongoDB implementado
 
-El sharding se presenta como diseño de escalabilidad futura y no como parte del
-despliegue local. La colección candidata será `eventos_auditoria` y la shard key
-propuesta será:
+La colección `eventos_auditoria` se distribuye entre dos shards con la shard key
+ranged:
 
 ```javascript
-{ citaId: "hashed" }
+{ citaId: 1 }
 ```
 
-La clave `citaId` permite que los eventos relacionados con una cita sean
-consultados mediante el identificador conocido. Su transformación hash ayuda a
-distribuir las escrituras y evita que identificadores cercanos o eventos
-generados en el mismo periodo se concentren en un solo shard.
+La clave `citaId` permite enrutar las consultas por cita. Se eligió ranged en
+vez de hashed para que el índice único compuesto `{ citaId: 1, hashOperacion: 1 }`
+comience por la shard key. Los identificadores de cita se generan aleatoriamente,
+lo cual ayuda a distribuir las escrituras entre rangos.
 
-En un clúster fragmentado futuro, MongoDB dividiría los datos en chunks y su
-balancer podría moverlos entre shards para mantener una distribución uniforme.
-Las consultas globales de auditoría podrían involucrar múltiples shards, por lo
-que deberían emplear filtros, rangos de fecha y paginación.
+MongoDB divide los datos en chunks y puede moverlos entre shards. Las consultas
+globales de auditoría pueden involucrar múltiples shards, por lo que deberían
+emplear filtros, rangos de fecha y paginación.
 
-La diferencia entre ambos mecanismos es importante: las cuatro particiones de
-PostgreSQL se implementarán dentro de una misma instancia, mientras que el
-sharding de MongoDB se documenta como una distribución futura entre servidores.
+La configuración local ejecuta todos los nodos en el mismo host; el sharding
+demuestra distribución lógica, no tolerancia a la caída del host. La suficiencia
+de esta escala para la entrega debe confirmarse con el profesor.
 
 ## 3. Blueprint del informe de pruebas de estrés y caos
 
@@ -229,10 +223,11 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Si existe un volumen de PostgreSQL es necesario un reinicio limpio
+Compose conserva los volúmenes durante un reinicio normal. No uses `-v` para
+iniciar pruebas si necesitas conservar citas o auditorías:
 
 ```sh
-docker compose down -v
+docker compose down
 docker compose up --build -d
 ```
 
@@ -318,22 +313,39 @@ docker start medly-gateway-a1
 - Comparación con la línea base: **[Completar]**.
 - Evidencia de k6 y logs HAProxy: **[Insertar imágenes]**.
 
-### 3.4 Escenario 2: caída del primario MongoDB
+### 3.4 Escenario 2: caída del primario PostgreSQL
+
+**Objetivo:** comprobar que Patroni promueve un secundario y que el endpoint
+`db-relacional` vuelve a aceptar escrituras sin cambiar la configuración de B.
+
+**Preparación:** consultar el clúster e identificar el primario:
+
+```sh
+docker compose exec pg-1 curl -fsS http://localhost:8008/cluster
+```
+
+Detener únicamente el contenedor que aparezca como líder, mantener la carga
+durante la elección y registrar el tiempo hasta recuperar escrituras. Verificar
+el nuevo líder con `/cluster` y confirmar los datos por el endpoint estable.
+Anotar RTO, errores y datos confirmados para calcular el RPO observado.
+
+### 3.5 Escenario 3: caída del primario MongoDB
 
 **Objetivo:** verificar la elección automática de un nuevo primario y observar
-el impacto sobre el registro de auditoría.
+el impacto sobre el registro de auditoría en el shard afectado.
 
 **Preparación:** identificar el primario actual:
 
 ```sh
-docker compose exec mongo-1 mongosh --quiet --eval "rs.status().members.map(m => ({name:m.name,state:m.stateStr}))"
+docker compose exec shard1-1 mongosh --quiet --eval "rs.status().members.map(m => ({name:m.name,state:m.stateStr}))"
+docker compose exec shard2-1 mongosh --quiet --eval "rs.status().members.map(m => ({name:m.name,state:m.stateStr}))"
 ```
 
 **Falla inyectada:** detener el contenedor identificado como `PRIMARY`. Por
-ejemplo, si el primario es `mongo-1`:
+ejemplo, si el primario es `shard1-1`:
 
 ```sh
-docker stop medly-mongo-1
+docker stop medly-shard1-1
 ```
 
 **Procedimiento:**
@@ -359,7 +371,7 @@ docker stop medly-mongo-1
 - Errores transitorios observados: **[Completar]**.
 - Evidencias del Replica Set antes y después: **[Insertar imágenes]**.
 
-### 3.5 Escenario 3: verificación del particionamiento
+### 3.6 Escenario 4: verificación del particionamiento
 
 **Objetivo:** comprobar que las citas se almacenan en las cuatro particiones de
 PostgreSQL. Esta es una verificación funcional, no una prueba de failover.
@@ -367,7 +379,7 @@ PostgreSQL. Esta es una verificación funcional, no una prueba de failover.
 Después de generar suficientes citas, ejecutar:
 
 ```sh
-docker compose exec db-relacional psql -U postgres -d citas_db -c \
+docker compose run --rm -T --no-deps db-init psql -h db-relacional -U postgres -d citas_db -c \
   "SELECT tableoid::regclass AS particion, COUNT(*) AS filas FROM citas GROUP BY tableoid ORDER BY particion;"
 ```
 
@@ -383,7 +395,7 @@ docker compose exec db-relacional psql -U postgres -d citas_db -c \
 **Evidencia y análisis:** **[Insertar captura y explicar si la distribución fue
 razonablemente uniforme]**.
 
-### 3.6 Resumen comparativo
+### 3.7 Resumen comparativo
 
 Esta tabla debe completarse al terminar todos los escenarios:
 

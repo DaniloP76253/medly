@@ -1,5 +1,5 @@
 // ==============================================================================
-// Inicialización idempotente de la base de auditoría del Replica Set.
+// Inicialización idempotente de la base de auditoría fragmentada.
 // ==============================================================================
 
 // Cambiar a la base de datos de auditoría
@@ -15,7 +15,10 @@ db.eventos_auditoria.createIndex({ "citaId": 1 }, { name: "idx_cita_id" });
 db.eventos_auditoria.createIndex({ "tipoOperacion": 1 }, { name: "idx_tipo_operacion" });
 db.eventos_auditoria.createIndex({ "timestamp": -1 }, { name: "idx_timestamp_desc" });
 db.eventos_auditoria.createIndex({ "citaId": 1, "tipoOperacion": 1 }, { name: "idx_cita_tipo" });
-db.eventos_auditoria.createIndex({ "hashOperacion": 1 }, { unique: true, name: "idx_hash_unique" });
+db.eventos_auditoria.createIndex(
+  { "citaId": 1, "hashOperacion": 1 },
+  { unique: true, name: "idx_cita_hash_unique" }
+);
 
 // 3. Semilla de datos iniciales: Traza histórica de ejemplo
 // Refleja el ciclo de vida de citas médicas sincronizadas con Módulo B
@@ -88,6 +91,6 @@ if (db.eventos_auditoria.countDocuments() === 0) {
   ]);
 }
 
-print("=== Base de datos medly_audit inicializada con éxito en MongoDB Replica Set ===");
+print("=== Base de datos medly_audit inicializada en el clúster MongoDB ===");
 print("Documentos insertados: " + db.eventos_auditoria.countDocuments());
 

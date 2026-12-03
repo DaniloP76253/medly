@@ -1,5 +1,5 @@
 @startuml
-title Medly - Topologia extendida simplificada
+title Medly - Despliegue Docker actual
 left to right direction
 skinparam shadowing false
 skinparam componentStyle rectangle
@@ -8,53 +8,55 @@ skinparam defaultTextAlignment center
 
 actor "Cliente web" as Cliente
 
-package "Capa de entrada" {
-  component "HAProxy\nRound Robin\nHealth checks HTTP" as HAProxy
+package "Red frontend" as FrontendNet {
+  component "Frontend Nginx\n:3000" as Frontend
+  component "HAProxy API\n:8081" as ApiProxy
 }
 
-package "Red interna Docker" {
-  package "Zona de disponibilidad logica A" as ZonaA {
-    component "Gateway A1\nNode.js + Express\nSin estado" as A1
-    component "Modulo B\nFastAPI\nSin estado" as B
-    component "Modulo C\nSpring Boot\nSin estado" as C
-    database "PostgreSQL 16\n4 particiones HASH(cita_id)" as PG
-    database "mongo-1\nPrimario" as M1
-  }
-
-  package "Zona de disponibilidad logica B" as ZonaB {
-    component "Gateway A2\nNode.js + Express\nSin estado" as A2
-    database "mongo-2\nSecundario" as M2
-    database "mongo-3\nSecundario" as M3
-  }
+package "Red de servicios" as ServicesNet {
+  component "Gateway A1 + A2\n×2" as Gateways
+  component "Modulo B\nFastAPI ×1" as B
+  component "Modulo C\nSpring Boot ×1" as C
 }
 
-Cliente --> HAProxy : HTTP / API
-HAProxy --> A1 : Round Robin
-HAProxy --> A2 : Round Robin
-HAProxy ..> A1 : GET /health
-HAProxy ..> A2 : GET /health
-A1 --> B : operaciones de citas
-A2 --> B : operaciones de citas
-A1 --> C : eventos de auditoria
-A2 --> C : eventos de auditoria
-B --> PG : SQL
-C --> M1 : escritura / consulta
-M1 ..> M2 : replicacion
-M1 ..> M3 : replicacion
+package "Red PostgreSQL" as PostgresNet {
+  component "HAProxy SQL\nendpoint estable :5432" as PgProxy
+  database "PostgreSQL + Patroni\n×3; primario y replicas" as PG
+  component "etcd quorum\n×3" as Etcd
+}
 
-note bottom of HAProxy
-  Si un gateway falla, HAProxy lo retira
-  y envia las solicitudes al nodo saludable.
+package "Red MongoDB" as MongoNet {
+  component "mongos\n×2" as Mongos
+  database "Config Server Replica Set\n×3" as ConfigRS
+  database "Shard 1 Replica Set\n×3" as Shard1
+  database "Shard 2 Replica Set\n×3" as Shard2
+}
+
+Cliente --> Frontend : HTTP :3000
+Frontend --> ApiProxy : /api
+ApiProxy --> Gateways : Round Robin + health checks
+Gateways --> B : citas
+Gateways --> C : auditoria
+B --> PgProxy : SQL
+PgProxy --> PG : solo al nodo PRIMARY
+Etcd ..> PG : coordinacion Patroni
+C --> Mongos : URI con ambos routers
+Mongos --> ConfigRS : metadatos
+Mongos --> Shard1 : shard key citaId
+Mongos --> Shard2 : shard key citaId
+
+note bottom of ServicesNet
+  Los gateways se conectan a frontend y servicios.
+  B/C tambien se conectan a su red de datos.
 end note
 
-note bottom of ZonaA
-  Las zonas son una separacion logica.
-  En la entrega se simulan en un solo host Docker.
+note bottom of PostgresNet
+  Patroni promueve un secundario.
+  B conserva el endpoint db-relacional.
 end note
 
-note bottom of ZonaB
-  MongoDB elige un nuevo primario si el actual falla.
-  El sharding se mantiene como diseno futuro.
+note bottom of MongoNet
+  Cada shard elige su PRIMARY.
+  La coleccion eventos_auditoria usa { citaId: 1 }.
 end note
 @enduml
-
