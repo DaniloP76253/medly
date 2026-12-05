@@ -23,6 +23,8 @@ package "Red interna Docker" {
 
   package "Zona de disponibilidad logica B" as ZonaB {
     component "Gateway A2\nNode.js + Express\nSin estado" as A2
+    component "Dominio B2" as B2
+    component "Auditoria C2" as C2
     database "mongo-2\nSecundario" as M2
     database "mongo-3\nSecundario" as M3
   }
@@ -33,10 +35,18 @@ HAProxy --> A1 : Round Robin
 HAProxy --> A2 : Round Robin
 HAProxy ..> A1 : GET /health
 HAProxy ..> A2 : GET /health
-A1 --> B : operaciones de citas
-A2 --> B : operaciones de citas
-A1 --> C : eventos de auditoria
-A2 --> C : eventos de auditoria
+component "Monitor compartido\nhistorial en volumen" as Monitor
+A1 --> Monitor : dashboard
+A2 --> Monitor : dashboard
+Monitor --> HAProxy : stats y roles
+A1 --> HAProxy : servicios internos
+A2 --> HAProxy : servicios internos
+HAProxy --> B
+HAProxy --> B2
+HAProxy --> C
+HAProxy --> C2
+B2 --> PG
+C2 --> M1
 B --> PG : SQL
 C --> M1 : escritura / consulta
 M1 ..> M2 : replicacion

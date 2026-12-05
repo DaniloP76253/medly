@@ -68,7 +68,7 @@
 
           <div id="environment-banner" class="environment-banner">
             <span class="banner-icon" aria-hidden="true">i</span>
-            <span><strong>Entorno de demostración.</strong> Hoy corre una instancia por servicio; réplicas y failover automático aparecen en la arquitectura propuesta.</span>
+            <span><strong>Entorno de demostración.</strong> HAProxy distribuye las peticiones entre dos gateways, dos réplicas de dominio y dos de auditoría.</span>
           </div>
 
           <section class="metrics-grid" aria-label="Resumen">
@@ -128,6 +128,7 @@
               <div class="database-heading"><h3>Bases de datos</h3><span class="db-scope">CONEXIÓN</span></div>
               <div id="databases-list" class="database-list"><div class="loading-row">Consultando bases de datos...</div></div>
               <div id="failover-summary" class="failover-summary"><span class="summary-check">✓</span><span>Sin eventos de failover reportados.</span></div>
+              <p id="circuitos" class="updated-label"></p>
             </section>
           </div>
 

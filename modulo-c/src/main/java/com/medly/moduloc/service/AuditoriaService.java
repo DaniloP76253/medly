@@ -61,7 +61,17 @@ public class AuditoriaService {
                 .resultado(request.getResultado())
                 .build();
 
-        EventoAuditoria guardado = repository.save(evento);
+        EventoAuditoria guardado;
+        if (request.getEventoId() == null) {
+            guardado = repository.save(evento);
+        } else {
+            evento.setId(request.getCitaId() + ":" + tipo.name() + ":" + request.getEventoId());
+            try {
+                guardado = repository.insert(evento);
+            } catch (org.springframework.dao.DuplicateKeyException duplicado) {
+                guardado = repository.findById(evento.getId()).orElseThrow(() -> duplicado);
+            }
+        }
         log.info("Evento de auditoría registrado: tipo={}, citaId={}, hash={}",
                 tipo, request.getCitaId(), hash);
 

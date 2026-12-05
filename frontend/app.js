@@ -66,6 +66,10 @@ function renderHealth(data) {
   const nodes = Array.isArray(data.nodes) ? data.nodes : [];
   const databases = Array.isArray(data.databases) ? data.databases : [];
   const available = nodes.filter((node) => node.status === 'UP').length;
+  const circuitos = data.circuitos;
+  document.querySelector('#circuitos').textContent = circuitos
+    ? `Circuitos de ${circuitos.gateway} · Dominio: ${circuitos.dominio} · Auditoría: ${circuitos.auditoria}`
+    : '';
   document.querySelector('#metric-services').textContent = `${available}/${nodes.length || 3}`;
   document.querySelector('#metric-failovers').textContent = String(data.failoverEvents?.length || 0);
 
@@ -78,7 +82,6 @@ function renderHealth(data) {
         </div>
         <div class="health-actions">
           <span class="health-state" data-state="${stateClass(node.status)}" data-health-status>${node.status === 'UP' ? 'DISPONIBLE' : node.status === 'DOWN' ? 'NO DISPONIBLE' : 'DESCONOCIDO'}</span>
-          <button class="health-check-button" type="button" data-health-path="${healthPaths[node.service] || ''}" ${healthPaths[node.service] ? '' : 'disabled'}>Probar</button>
         </div>
       </div>`).join('')
     : '<div class="loading-row">No hay información de servicios.</div>';
@@ -86,7 +89,7 @@ function renderHealth(data) {
   document.querySelector('#databases-list').innerHTML = databases.length
     ? databases.map((database) => `
       <div class="database-card">
-        <span class="database-name">${escapeHTML(database.name)}</span>
+        <span class="database-name">${escapeHTML(database.name)} · ${escapeHTML(database.role || 'UNKNOWN')}</span>
         <span class="db-state" data-state="${stateClass(database.status)}">${database.status === 'UP' ? 'OK' : database.status === 'DOWN' ? 'CAÍDA' : '—'}</span>
       </div>`).join('')
     : '<div class="loading-row">No hay información de bases de datos.</div>';
@@ -95,39 +98,12 @@ function renderHealth(data) {
   const failoverSummary = document.querySelector('#failover-summary');
   failoverSummary.classList.toggle('has-events', events.length > 0);
   failoverSummary.innerHTML = events.length
-    ? `<span class="summary-check">!</span><span>${events.length} evento(s) de failover reportado(s).</span>`
+    ? '<ul>' + events.map(e => `<li>${escapeHTML(new Date(e.timestamp).toLocaleString('es-CL'))} · ${escapeHTML(e.node)} · ${escapeHTML(e.previous)} → ${escapeHTML(e.current)}</li>`).join('') + '</ul>'
     : '<span class="summary-check">✓</span><span>Sin eventos de failover reportados por el entorno local.</span>';
 
   setOverallStatus(data.status || 'UNKNOWN');
   document.querySelector('#health-updated').textContent = `Actualizado ${new Intl.DateTimeFormat('es-CL', { timeStyle: 'short' }).format(new Date())}`;
 
-  document.querySelectorAll('.health-check-button:not(:disabled)').forEach((button) => {
-    button.addEventListener('click', () => checkServiceHealth(button));
-  });
-}
-
-async function checkServiceHealth(button) {
-  const row = button.closest('.health-row');
-  const status = row.querySelector('[data-health-status]');
-  const originalText = button.textContent;
-  button.disabled = true;
-  button.textContent = '…';
-  try {
-    const { body } = await apiRequest(button.dataset.healthPath);
-    const data = body.data && typeof body.data === 'object' ? body.data : body;
-    const healthy = data.status === 'UP';
-    status.dataset.state = healthy ? 'up' : data.status === 'DOWN' ? 'down' : 'unknown';
-    status.textContent = healthy ? 'DISPONIBLE' : data.status === 'DOWN' ? 'NO DISPONIBLE' : 'DESCONOCIDO';
-    const node = data.nodeId ? ` (${data.nodeId})` : '';
-    showToast(`${row.querySelector('.health-name').textContent}: ${status.textContent.toLowerCase()}${node}`, !healthy);
-  } catch (error) {
-    status.dataset.state = 'down';
-    status.textContent = 'NO DISPONIBLE';
-    showToast(error.message, true);
-  } finally {
-    button.disabled = false;
-    button.textContent = originalText;
-  }
 }
 
 function statusPill(status) {
@@ -183,12 +159,6 @@ const operationNames = {
   CREACION: 'CREACIÓN',
   ACTUALIZACION_ESTADO: 'CAMBIO DE ESTADO',
   ELIMINACION: 'ELIMINACIÓN',
-};
-
-const healthPaths = {
-  gateway: '/health/gateway',
-  'modulo-b': '/health/dominio',
-  'modulo-c': '/health/auditoria',
 };
 
 function auditRequestPath(query = activeAuditQuery) {
@@ -252,6 +222,10 @@ async function refreshData() {
       renderHealth({ ...(healthResponse.data || {}), status: healthResponse.status });
     } else {
       setOverallStatus('DOWN');
+      document.querySelector('#metric-services').textContent = '—';
+      document.querySelector('#metric-failovers').textContent = '—';
+      document.querySelector('#failover-summary').textContent = 'Historial sin conexión';
+      document.querySelector('#circuitos').textContent = '';
       document.querySelector('#nodes-list').innerHTML = '<div class="loading-row">No se pudo consultar el estado de los servicios.</div>';
       document.querySelector('#databases-list').innerHTML = '<div class="loading-row">No se pudo consultar el estado de las bases de datos.</div>';
     }
@@ -296,15 +270,23 @@ function transactionPayload(patientId, appointmentDate) {
 }
 
 async function createAppointment(payload) {
+  const serialized = JSON.stringify(payload);
+  const key = pendingCreations.get(serialized) || crypto.randomUUID();
+  pendingCreations.set(serialized, key);
   const { body, response } = await apiRequest('/citas', {
     method: 'POST',
-    body: JSON.stringify(payload),
+    body: serialized,
+    headers: { 'Idempotency-Key': key },
   });
+  pendingCreations.delete(serialized);
   return {
     appointment: body.data,
+    auditConfirmed: response.headers.get('X-Audit-Status') === 'confirmed',
     domainNode: response.headers.get('X-Domain-Node') || 'sin dato',
   };
 }
+
+const pendingCreations = new Map();
 
 function setFormBusy(isBusy) {
   document.querySelector('#create-button').disabled = isBusy;
@@ -328,7 +310,8 @@ transactionForm.addEventListener('submit', async (event) => {
     ));
     transactionMessage.className = 'form-message success';
     transactionMessage.textContent = `Cita ${result.appointment?.cita_id || ''} atendida por ${result.domainNode}.`;
-    showToast('Cita registrada y enviada a auditoría.');
+    if (!result.auditConfirmed) transactionMessage.textContent += ' Auditoría sin confirmar.';
+    showToast(result.auditConfirmed ? 'Cita y auditoría confirmadas.' : 'Cita confirmada. Auditoría sin confirmar.', !result.auditConfirmed);
     await refreshData();
   } catch (error) {
     transactionMessage.className = 'form-message error';
@@ -359,11 +342,13 @@ document.querySelector('#burst-button').addEventListener('click', async () => {
     const results = await Promise.allSettled(payloads.map(createAppointment));
     const created = results.filter((result) => result.status === 'fulfilled').length;
     const failed = count - created;
-    transactionMessage.className = failed ? 'form-message error' : 'form-message success';
-    transactionMessage.textContent = failed
-      ? `Ráfaga finalizada: ${created} correctas y ${failed} con error.`
-      : `Ráfaga finalizada: ${created} citas registradas.`;
-    showToast(failed ? `${created}/${count} citas registradas.` : `${created} citas registradas correctamente.`, failed > 0);
+    const audited = results.filter(result => result.status === 'fulfilled' && result.value.auditConfirmed).length;
+    const pending = created - audited;
+    const warning = failed > 0 || pending > 0;
+    const summary = `Citas registradas: ${created}/${count}. Errores: ${failed}. Auditorías confirmadas: ${audited}. Sin confirmar: ${pending}.`;
+    transactionMessage.className = warning ? 'form-message error' : 'form-message success';
+    transactionMessage.textContent = summary;
+    showToast(summary, warning);
     await refreshData();
   } catch (error) {
     transactionMessage.className = 'form-message error';

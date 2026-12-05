@@ -26,6 +26,17 @@ public class AuditoriaController {
     private final AuditoriaService auditoriaService;
     private final MongoTemplate mongoTemplate;
 
+    @GetMapping("/topologia")
+    public List<Map<String, Object>> topologia() {
+        Document estado = mongoTemplate.getMongoDatabaseFactory().getMongoDatabase("admin")
+                .runCommand(new Document("replSetGetStatus", 1));
+        return estado.getList("members", Document.class).stream()
+                .map(m -> Map.<String, Object>of("name", m.getString("name"),
+                        "role", m.getString("stateStr"),
+                        "status", ((Number) m.get("health")).intValue() == 1 ? "UP" : "DOWN"))
+                .toList();
+    }
+
     @GetMapping("/health")
     public ResponseEntity<ApiResponse<Map<String, Object>>> health() {
         String nodeId = System.getenv().getOrDefault(

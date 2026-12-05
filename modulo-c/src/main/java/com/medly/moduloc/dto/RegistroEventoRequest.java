@@ -14,6 +14,7 @@ import java.util.Map;
 @NoArgsConstructor
 @AllArgsConstructor
 public class RegistroEventoRequest {
+    private String eventoId;
 
     @NotBlank(message = "El ID de la cita es obligatorio")
     private String citaId;

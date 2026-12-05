@@ -1,4 +1,7 @@
 import os
+import hashlib
+import json
+from fastapi import Header
 import re
 import time
 import uuid
@@ -60,6 +63,14 @@ Base = declarative_base()
 
 
 # Modelo Entidad Relacional (SQLAlchemy)
+class CreacionModel(Base):
+    __tablename__ = "creaciones"
+    clave = Column(String(128), primary_key=True)
+    huella = Column(String(64), nullable=False)
+    cita_id = Column(String(50), nullable=False)
+    creado_en = Column(String(50), nullable=False)
+
+
 class CitaModel(Base):
     __tablename__ = "citas"
 
@@ -194,11 +205,26 @@ def listar_citas(db: Session = Depends(get_db)):
 
 # Endpoint 2: Crear una Cita Médica (POST /citas o /api/citas)
 @router.post("", status_code=status.HTTP_201_CREATED)
-def crear_cita(payload: CitaCreateRequest, db: Session = Depends(get_db)):
+def crear_cita(payload: CitaCreateRequest, db: Session = Depends(get_db),
+               idempotency_key: Optional[str] = Header(None, min_length=1, max_length=128)):
     # Generar identificador de cita con formato cita_<8_hex>
     cita_id = f"cita_{uuid.uuid4().hex[:8]}"
     ahora_iso = format_utc_now()
     estado_inicial = "PENDIENTE"
+    if idempotency_key:
+        huella = hashlib.sha256(json.dumps(payload.model_dump(), sort_keys=True).encode()).hexdigest()
+        params = dict(clave=idempotency_key, huella=huella, cita_id=cita_id, creado_en=ahora_iso)
+        nueva = db.execute(text("""
+            INSERT INTO creaciones (clave, huella, cita_id, creado_en)
+            VALUES (:clave, :huella, :cita_id, :creado_en)
+            ON CONFLICT (clave) DO NOTHING RETURNING cita_id
+        """), params).scalar()
+        if nueva is None:
+            previa = db.execute(text("SELECT * FROM creaciones WHERE clave=:clave"), params).mappings().one()
+            if previa["huella"] != huella:
+                return JSONResponse(status_code=409, content={"mensaje": "Clave reutilizada con datos distintos"})
+            return {"status": "SUCCESS", "codigo": 201, "mensaje": "Creación confirmada",
+                    "data": {"cita_id": previa["cita_id"], "estado": estado_inicial, "creado_en": previa["creado_en"]}}
 
     nueva_cita = CitaModel(
         cita_id=cita_id,
@@ -344,12 +370,17 @@ def health_check():
     database_name = "SQLite" if DATABASE_URL.startswith("sqlite") else "PostgreSQL"
     try:
         with engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
+            role = "LOCAL"
+            if database_name == "PostgreSQL":
+                recovery = connection.execute(text("SELECT pg_is_in_recovery()")).scalar_one()
+                role = "SECONDARY" if recovery else "PRIMARY"
+            else:
+                connection.execute(text("SELECT 1"))
         return {
             "status": "UP",
             "service": "modulo-b-dominio",
             "nodeId": NODE_ID,
-            "database": {"name": database_name, "status": "UP"},
+            "database": {"name": database_name, "status": "UP", "role": role},
         }
     except Exception:
         return JSONResponse(

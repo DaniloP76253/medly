@@ -1,9 +1,25 @@
 # Entorno académico de alta disponibilidad ejecutado en un único host Docker.
+x-reintentos: &reintentos
+  CIRCUIT_FAILURE_THRESHOLD: ${CIRCUIT_FAILURE_THRESHOLD:-3}
+  CIRCUIT_OPEN_MS: ${CIRCUIT_OPEN_MS:-10000}
+  ATTEMPT_TIMEOUT_MS: ${ATTEMPT_TIMEOUT_MS:-1200}
+  CALL_DEADLINE_MS: ${CALL_DEADLINE_MS:-4000}
+  MAX_ATTEMPTS: ${MAX_ATTEMPTS:-3}
+  BACKOFF_MS: ${BACKOFF_MS:-100}
+
 networks:
   medly-net:
     driver: bridge
 
 services:
+  monitor:
+    image: python:3.11-slim
+    restart: unless-stopped
+    command: ["python", "/app/monitor.py"]
+    volumes:
+      - ./monitor/monitor.py:/app/monitor.py:ro
+      - monitor_data:/data
+    networks: [medly-net]
   db-relacional:
     image: postgres:16-alpine
     container_name: medly-db-relacional
@@ -36,14 +52,15 @@ services:
         condition: service_healthy
     command: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "db-relacional", "-U", "postgres", "-d", "citas_db", "-f", "/scripts/01-create-partitioned-citas.sql"]
 
-  modulo-b:
+  modulo-b: &servicio-b
     build:
       context: ./modulo-b
       dockerfile: Dockerfile
     container_name: medly-modulo-b
     restart: unless-stopped
-    environment:
+    environment: &entorno-b
       NODE_ID: dominio-b1
+      DATABASE_URL: postgresql://postgres:postgres@db-relacional:5432/citas_db
       DB_HOST: db-relacional
       DB_PORT: 5432
       DB_USER: postgres
@@ -59,6 +76,13 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+
+  modulo-b2:
+    <<: *servicio-b
+    container_name: medly-modulo-b2
+    environment:
+      <<: *entorno-b
+      NODE_ID: dominio-b2
 
   mongo-1:
     image: mongo:7.0
@@ -121,13 +145,13 @@ services:
         condition: service_healthy
     entrypoint: ["sh", "/scripts/init-replica-set.sh"]
 
-  modulo-c:
+  modulo-c: &servicio-c
     build:
       context: ./modulo-c
       dockerfile: Dockerfile
     container_name: medly-modulo-c
     restart: unless-stopped
-    environment:
+    environment: &entorno-c
       NODE_ID: auditoria-c1
       MONGODB_URI: mongodb://mongo-1:27017,mongo-2:27017,mongo-3:27017/medly_audit?replicaSet=rs0&retryWrites=true&w=majority
       MONGODB_DATABASE: medly_audit
@@ -142,6 +166,13 @@ services:
       retries: 5
       start_period: 25s
 
+  modulo-c2:
+    <<: *servicio-c
+    container_name: medly-modulo-c2
+    environment:
+      <<: *entorno-c
+      NODE_ID: auditoria-c2
+
   gateway-a1:
     build:
       context: ./modulo-a
@@ -149,10 +180,11 @@ services:
     container_name: medly-gateway-a1
     restart: unless-stopped
     environment:
+      <<: *reintentos
       NODE_ID: gateway-a1
       PORT: 8080
-      MODULO_B_URL: http://modulo-b:5000
-      MODULO_C_URL: http://modulo-c:6001/api/auditoria
+      MODULO_B_URL: http://haproxy:5000
+      MODULO_C_URL: http://haproxy:6001/api/auditoria
     networks: [medly-net]
     depends_on:
       modulo-b:
@@ -173,10 +205,11 @@ services:
     container_name: medly-gateway-a2
     restart: unless-stopped
     environment:
+      <<: *reintentos
       NODE_ID: gateway-a2
       PORT: 8080
-      MODULO_B_URL: http://modulo-b:5000
-      MODULO_C_URL: http://modulo-c:6001/api/auditoria
+      MODULO_B_URL: http://haproxy:5000
+      MODULO_C_URL: http://haproxy:6001/api/auditoria
     networks: [medly-net]
     depends_on:
       modulo-b:
@@ -230,6 +263,7 @@ services:
       start_period: 5s
 
 volumes:
+  monitor_data:
   pgdata:
     driver: local
   mongo1_data:

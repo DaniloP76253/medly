@@ -252,6 +252,8 @@ serán solicitudes por segundo, latencia promedio, p95, p99 y tasa de errores.
 
 ### 3.2 Escenario 0: línea base
 
+**Comprobación manual previa (4 de diciembre de 2026).** La corrida `manual-1796433670538` envió 10 altas concurrentes por `localhost:3000/api/citas`. Las 10 devolvieron HTTP 201 con identificadores distintos y auditoría confirmada. Una consulta posterior por cada identificador recuperó exactamente un evento. A1 y A2 atendieron cinco solicitudes cada uno, al igual que B1 y B2. La ráfaga terminó en 213 ms y la latencia media por alta fue de 132,3 ms. La medición comprende únicamente las altas. La prueba de carga sostenida con k6 queda pendiente.
+
 **Objetivo:** establecer el comportamiento normal del sistema y comprobar que
 HAProxy distribuye solicitudes entre `gateway-a1` y `gateway-a2`.
 

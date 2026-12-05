@@ -1,3 +1,8 @@
+CREATE TABLE IF NOT EXISTS creaciones (
+    clave VARCHAR(128) PRIMARY KEY, huella VARCHAR(64) NOT NULL,
+    cita_id VARCHAR(50) NOT NULL, creado_en VARCHAR(50) NOT NULL
+);
+
 -- Migración idempotente: conserva una tabla antigua como citas_legacy, crea la
 -- tabla particionada y copia sus filas. citas_legacy se mantiene como respaldo.
 DO $$
@@ -30,20 +35,13 @@ BEGIN
             PRIMARY KEY (cita_id)
         ) PARTITION BY HASH (cita_id);
     END IF;
-END $$;
 
-CREATE TABLE IF NOT EXISTS citas_p0 PARTITION OF citas FOR VALUES WITH (MODULUS 4, REMAINDER 0);
-CREATE TABLE IF NOT EXISTS citas_p1 PARTITION OF citas FOR VALUES WITH (MODULUS 4, REMAINDER 1);
-CREATE TABLE IF NOT EXISTS citas_p2 PARTITION OF citas FOR VALUES WITH (MODULUS 4, REMAINDER 2);
-CREATE TABLE IF NOT EXISTS citas_p3 PARTITION OF citas FOR VALUES WITH (MODULUS 4, REMAINDER 3);
+    CREATE TABLE IF NOT EXISTS citas_p0 PARTITION OF citas FOR VALUES WITH (MODULUS 4, REMAINDER 0);
+    CREATE TABLE IF NOT EXISTS citas_p1 PARTITION OF citas FOR VALUES WITH (MODULUS 4, REMAINDER 1);
+    CREATE TABLE IF NOT EXISTS citas_p2 PARTITION OF citas FOR VALUES WITH (MODULUS 4, REMAINDER 2);
+    CREATE TABLE IF NOT EXISTS citas_p3 PARTITION OF citas FOR VALUES WITH (MODULUS 4, REMAINDER 3);
 
-CREATE INDEX IF NOT EXISTS idx_citas_paciente_id ON citas (paciente_id);
-CREATE INDEX IF NOT EXISTS idx_citas_medico_id ON citas (medico_id);
-CREATE INDEX IF NOT EXISTS idx_citas_creado_en ON citas (creado_en DESC);
-
-DO $$
-BEGIN
-    IF to_regclass('public.citas_legacy') IS NOT NULL THEN
+    IF citas_kind = 'r' THEN
         INSERT INTO citas (
             cita_id, paciente_id, medico_id, fecha_hora, motivo, estado,
             observacion, creado_en, actualizado_en
@@ -55,3 +53,7 @@ BEGIN
         ON CONFLICT (cita_id) DO NOTHING;
     END IF;
 END $$;
+
+CREATE INDEX IF NOT EXISTS idx_citas_paciente_id ON citas (paciente_id);
+CREATE INDEX IF NOT EXISTS idx_citas_medico_id ON citas (medico_id);
+CREATE INDEX IF NOT EXISTS idx_citas_creado_en ON citas (creado_en DESC);

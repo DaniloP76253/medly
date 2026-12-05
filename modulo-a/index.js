@@ -13,7 +13,20 @@ app.use((req, res, next) => {
 const PORT = process.env.PORT || 8080;
 const MODULO_B_URL = process.env.MODULO_B_URL || 'http://modulo-b:5000';
 const MODULO_C_URL = process.env.MODULO_C_URL || 'http://modulo-c:6001/api/auditoria';
-const TIMEOUT_MS = 5000;
+function positivo(nombre, defecto) {
+  const valor = Number(process.env[nombre] ?? defecto);
+  if (!Number.isSafeInteger(valor) || valor < 1) throw new Error(nombre + ' debe ser entero positivo');
+  return valor;
+}
+const TIMEOUT_MS = positivo('ATTEMPT_TIMEOUT_MS', 1200);
+const TOTAL_MS = positivo('CALL_DEADLINE_MS', 4000);
+const INTENTOS = positivo('MAX_ATTEMPTS', 3);
+const BACKOFF_MS = positivo('BACKOFF_MS', 100);
+const Circuito = require('./circuito');
+const umbral = positivo('CIRCUIT_FAILURE_THRESHOLD', 3);
+const pausa = positivo('CIRCUIT_OPEN_MS', 10000);
+const dominioCircuito = new Circuito(umbral, pausa);
+const auditoriaCircuito = new Circuito(umbral, pausa);
 
 const ESTADOS_VALIDOS = ['PENDIENTE', 'CONFIRMADA', 'EN_CURSO', 'COMPLETADA', 'CANCELADA'];
 const ISO_8601 = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
@@ -63,17 +76,18 @@ function validarCambioEstado(body) {
 }
 
 // ---------- Llamadas a otros módulos ----------
-async function llamar(url, method, body) {
+async function intento(url, method, body, headers, timeout) {
   const resp = await fetch(url, {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeout),
   });
   let data = null;
   try {
     data = await resp.json();
-  } catch (_) {
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
     /* respuesta sin JSON */
   }
   return {
@@ -84,15 +98,33 @@ async function llamar(url, method, body) {
   };
 }
 
-// Genera un hash único de la operación (para la traza de auditoría)
-function hashOperacion(evento, citaId, timestamp) {
-  return crypto.createHash('sha256').update(`${evento}|${citaId}|${timestamp}`).digest('hex');
+async function llamar(url, method, body, headers = {}, seguro = method === 'GET') {
+  const circuito = url.startsWith(MODULO_C_URL + '/') ? auditoriaCircuito : dominioCircuito;
+  return circuito.ejecutar(prueba => llamarConReintentos(url, method, body, headers, seguro && !prueba));
+}
+
+async function llamarConReintentos(url, method, body, headers, seguro) {
+  const limite = Date.now() + TOTAL_MS;
+  for (let n = 1; ; n++) {
+    const restante = limite - Date.now();
+    if (restante <= 0) throw new Error('Plazo de llamada agotado');
+    const ultimo = !seguro || n >= INTENTOS;
+    try {
+      const r = await intento(url, method, body, headers, Math.min(TIMEOUT_MS, restante));
+      if (ultimo || ![502, 503, 504].includes(r.status)) return r;
+    } catch (error) {
+      if (ultimo) throw error;
+    }
+    const espera = BACKOFF_MS * 2 ** (n - 1);
+    if (Date.now() + espera >= limite) throw new Error('Plazo insuficiente para reintentar');
+    await new Promise(resolve => setTimeout(resolve, espera));
+  }
 }
 
 // Notifica al Módulo C. Si falla, NO tumba la operación principal: solo se registra en consola.
 async function notificarAuditoria(req, evento, citaId, estado, nodoDominio) {
-  const timestamp = new Date().toISOString();
   const traza = {
+    eventoId: evento === 'CREACION' ? 'creacion' : crypto.randomUUID(),
     citaId: String(citaId),
     tipoOperacion: evento,
     estadoCita: estado,
@@ -105,7 +137,7 @@ async function notificarAuditoria(req, evento, citaId, estado, nodoDominio) {
     },
   };
   try {
-    const r = await llamar(`${MODULO_C_URL}/eventos`, 'POST', traza);
+    const r = await llamar(`${MODULO_C_URL}/eventos`, 'POST', traza, {}, true);
     if (!r.ok) console.error(`[Auditoría] Módulo C respondió ${r.status}`);
     return r.ok;
   } catch (err) {
@@ -129,17 +161,6 @@ function errorDeRed(res, err) {
   return fail(res, 503, 'Servicio no disponible', [
     { campo: 'modulo-b', mensaje: 'No se pudo comunicar con el servicio de citas.' },
   ]);
-}
-
-async function consultarSalud(url) {
-  const response = await fetch(url, { signal: AbortSignal.timeout(TIMEOUT_MS) });
-  const body = await response.json().catch(() => ({}));
-  const data = body.data && typeof body.data === 'object' ? body.data : body;
-  return {
-    status: response.ok && data.status !== 'DOWN' ? 'UP' : 'DOWN',
-    nodeId: data.nodeId || response.headers.get('x-node-id') || 'desconocido',
-    data,
-  };
 }
 
 async function proxyAuditoria(req, res, path, method = 'GET', body) {
@@ -167,10 +188,6 @@ async function proxySalud(res, url, headerName, serviceName) {
   }
 }
 
-function servicioNoDisponible(err) {
-  return { status: 'DOWN', nodeId: 'no-disponible', detail: err.message };
-}
-
 app.get('/health', (req, res) => {
   return res.json({ status: 'UP', service: 'modulo-a-gateway', nodeId: NODE_ID });
 });
@@ -186,38 +203,15 @@ app.get('/api/health/auditoria', (req, res) =>
   proxySalud(res, `${MODULO_C_URL}/health`, 'X-Audit-Node', 'Módulo C'));
 
 app.get('/api/dashboard/health', async (req, res) => {
-  const [dominioResult, auditoriaResult] = await Promise.allSettled([
-    consultarSalud(`${MODULO_B_URL}/health`),
-    consultarSalud(`${MODULO_C_URL}/health`),
-  ]);
-  const dominio = dominioResult.status === 'fulfilled'
-    ? dominioResult.value
-    : servicioNoDisponible(dominioResult.reason);
-  const auditoria = auditoriaResult.status === 'fulfilled'
-    ? auditoriaResult.value
-    : servicioNoDisponible(auditoriaResult.reason);
-
-  const nodes = [
-    { name: 'API Gateway', service: 'gateway', status: 'UP', nodeId: NODE_ID },
-    { name: 'Dominio', service: 'modulo-b', status: dominio.status, nodeId: dominio.nodeId },
-    { name: 'Auditoría', service: 'modulo-c', status: auditoria.status, nodeId: auditoria.nodeId },
-  ];
-  const databases = [
-    { name: dominio.data?.database?.name || 'PostgreSQL', status: dominio.data?.database?.status || 'UNKNOWN' },
-    { name: auditoria.data?.database?.name || 'MongoDB', status: auditoria.data?.database?.status || 'UNKNOWN' },
-  ];
-  const healthy = nodes.every((node) => node.status === 'UP')
-    && databases.every((database) => database.status === 'UP');
-
-  return res.json({
-    status: healthy ? 'UP' : 'DEGRADED',
-    data: {
-      nodes,
-      databases,
-      failoverEvents: [],
-      note: 'HAProxy distribuye las solicitudes entre dos gateways; los módulos B y C usan una instancia cada uno.',
-    },
-  });
+  try {
+    const response = await fetch('http://monitor:8090/health', { signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (!response.ok) throw new Error('Monitor iniciando');
+    const snapshot = await response.json();
+    snapshot.data.circuitos = { gateway: NODE_ID, dominio: dominioCircuito.estado, auditoria: auditoriaCircuito.estado };
+    res.json(snapshot);
+  } catch {
+    fail(res, 503, 'Monitor no disponible');
+  }
 });
 
 app.get('/api/citas', async (req, res) => {
@@ -277,12 +271,15 @@ app.post('/api/citas', async (req, res) => {
 
   const { paciente_id, medico_id, fecha_hora, motivo } = req.body;
   try {
-    const r = await llamar(`${MODULO_B_URL}/citas`, 'POST', { paciente_id, medico_id, fecha_hora, motivo });
+    const clave = req.get('Idempotency-Key') ?? crypto.randomUUID();
+    if (!clave.trim() || clave.length > 128) return fail(res, 400, 'Idempotency-Key inválida');
+    const r = await llamar(`${MODULO_B_URL}/citas`, 'POST', { paciente_id, medico_id, fecha_hora, motivo }, { 'Idempotency-Key': clave }, true);
     res.setHeader('X-Domain-Node', r.nodeId || 'desconocido');
     if (!r.ok) return reenviarErrorB(res, r);
 
     const { cita_id, estado, creado_en } = r.data.data || {};
-    await notificarAuditoria(req, 'CREACION', cita_id, estado, r.nodeId);
+    const registrada = await notificarAuditoria(req, 'CREACION', cita_id, estado, r.nodeId);
+    res.setHeader('X-Audit-Status', registrada ? 'confirmed' : 'unconfirmed');
     return ok(res, 201, 'Cita médica creada exitosamente', { cita_id, estado, creado_en });
   } catch (err) {
     return errorDeRed(res, err);
@@ -305,7 +302,8 @@ app.patch('/api/citas/:id/estado', async (req, res) => {
     if (!r.ok) return reenviarErrorB(res, r);
 
     const { cita_id, estado_anterior, estado_actual, actualizado_en } = r.data.data || {};
-    await notificarAuditoria(req, 'ACTUALIZACION_ESTADO', cita_id, estado_actual, r.nodeId);
+    const registrada = await notificarAuditoria(req, 'ACTUALIZACION_ESTADO', cita_id, estado_actual, r.nodeId);
+    res.setHeader('X-Audit-Status', registrada ? 'confirmed' : 'unconfirmed');
     return ok(res, 200, 'Estado de la cita médica actualizado correctamente', {
       cita_id,
       estado_anterior,
@@ -326,7 +324,8 @@ app.delete('/api/citas/:id', async (req, res) => {
     if (!r.ok) return reenviarErrorB(res, r); // aquí pasan el 404 y el 409
 
     const { cita_id, eliminado_en } = r.data.data || {};
-    await notificarAuditoria(req, 'ELIMINACION', cita_id, 'ELIMINADA', r.nodeId);
+    const registrada = await notificarAuditoria(req, 'ELIMINACION', cita_id, 'ELIMINADA', r.nodeId);
+    res.setHeader('X-Audit-Status', registrada ? 'confirmed' : 'unconfirmed');
     return ok(res, 200, 'Cita médica eliminada exitosamente', { cita_id, eliminado_en });
   } catch (err) {
     return errorDeRed(res, err);
