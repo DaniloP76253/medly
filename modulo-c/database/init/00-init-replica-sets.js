@@ -18,8 +18,9 @@ function initializeReplicaSet(name, hosts) {
 
   for (let attempt = 0; attempt < 60; attempt += 1) {
     try {
-      if (admin.runCommand({ hello: 1 }).isWritablePrimary) {
-        print(`${name}: primario disponible`);
+      const hello = admin.runCommand({ hello: 1 });
+      if (hello.isWritablePrimary || hello.primary) {
+        print(`${name}: primario disponible (${hello.primary || hosts[0]})`);
         return;
       }
     } catch (error) {
@@ -31,11 +32,6 @@ function initializeReplicaSet(name, hosts) {
   throw new Error(`${name} no eligió un primario dentro de 60 segundos.`);
 }
 
-initializeReplicaSet('cfgRS', [
-  'config-1:27019',
-  'config-2:27019',
-  'config-3:27019'
-]);
 initializeReplicaSet('shard1RS', [
   'shard1-1:27018',
   'shard1-2:27018',

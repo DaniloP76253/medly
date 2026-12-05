@@ -295,6 +295,22 @@ services:
       retries: 20
       start_period: 10s
 
+  mongo-config-init:
+    image: mongo:7.0
+    container_name: medly-mongo-config-init
+    restart: "no"
+    volumes:
+      - ./modulo-c/database:/scripts:ro
+    networks: [mongo]
+    depends_on:
+      config-1:
+        condition: service_healthy
+      config-2:
+        condition: service_healthy
+      config-3:
+        condition: service_healthy
+    entrypoint: ["mongosh", "--quiet", "--host", "config-1:27019", "/scripts/init/00-init-config-replica-set.js"]
+
   shard1-1:
     image: mongo:7.0
     container_name: medly-shard1-1
@@ -303,6 +319,9 @@ services:
     command: ["mongod", "--shardsvr", "--replSet", "shard1RS", "--bind_ip_all"]
     volumes: [shard11_data:/data/db]
     networks: [mongo]
+    depends_on:
+      mongo-config-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27018", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
       interval: 5s
@@ -318,6 +337,9 @@ services:
     command: ["mongod", "--shardsvr", "--replSet", "shard1RS", "--bind_ip_all"]
     volumes: [shard12_data:/data/db]
     networks: [mongo]
+    depends_on:
+      mongo-config-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27018", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
       interval: 5s
@@ -333,6 +355,9 @@ services:
     command: ["mongod", "--shardsvr", "--replSet", "shard1RS", "--bind_ip_all"]
     volumes: [shard13_data:/data/db]
     networks: [mongo]
+    depends_on:
+      mongo-config-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27018", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
       interval: 5s
@@ -348,6 +373,9 @@ services:
     command: ["mongod", "--shardsvr", "--replSet", "shard2RS", "--bind_ip_all"]
     volumes: [shard21_data:/data/db]
     networks: [mongo]
+    depends_on:
+      mongo-config-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27018", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
       interval: 5s
@@ -363,6 +391,9 @@ services:
     command: ["mongod", "--shardsvr", "--replSet", "shard2RS", "--bind_ip_all"]
     volumes: [shard22_data:/data/db]
     networks: [mongo]
+    depends_on:
+      mongo-config-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27018", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
       interval: 5s
@@ -378,6 +409,9 @@ services:
     command: ["mongod", "--shardsvr", "--replSet", "shard2RS", "--bind_ip_all"]
     volumes: [shard23_data:/data/db]
     networks: [mongo]
+    depends_on:
+      mongo-config-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27018", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
       interval: 5s
@@ -453,6 +487,8 @@ services:
         condition: service_healthy
       config-3:
         condition: service_healthy
+      mongo-config-init:
+        condition: service_completed_successfully
       shard1-1:
         condition: service_healthy
       shard1-2:

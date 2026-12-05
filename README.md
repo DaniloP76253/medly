@@ -79,10 +79,16 @@ docker compose up --build -d
 ```
 
 Compose inicia etcd, los nodos Patroni y el clúster MongoDB antes de los
-módulos. Los scripts de inicialización preparan la base particionada SQL y el
-clúster MongoDB; luego se levantan los gateways y el frontend. La primera
-construcción puede tomar varios minutos: MongoDB contiene tres config servers,
-dos shards con tres miembros cada uno y dos routers `mongos`.
+módulos. MongoDB inicializa primero el Replica Set de config servers; después
+inicia los Replica Sets de los shards, los routers `mongos` y el sharding. Los
+scripts de inicialización preparan también la base particionada SQL; al final
+se levantan los módulos, gateways y frontend. La primera construcción puede
+tomar varios minutos: MongoDB contiene tres config servers, dos shards con tres
+miembros cada uno y dos routers `mongos`.
+
+Los scripts `.sh` se mantienen con finales de línea LF mediante
+`.gitattributes`, ya que Docker los ejecuta dentro de contenedores Linux incluso
+cuando el repositorio se usa desde Windows.
 
 Para ver el estado de los servicios:
 
