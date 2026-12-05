@@ -100,7 +100,14 @@ compose up -d --build
 
 echo "Esperando contenedores saludables (máximo ${WAIT_SECONDS}s)..."
 deadline=$((SECONDS + WAIT_SECONDS))
-services=(db-relacional modulo-b atlas-local modulo-c modulo-a)
+services=(
+  etcd-1 etcd-2 etcd-3
+  pg-1 pg-2 pg-3 db-relacional
+  modulo-b config-1 config-2 config-3
+  shard1-1 shard1-2 shard1-3 shard2-1 shard2-2 shard2-3
+  mongos-1 mongos-2 modulo-c
+  gateway-a1 gateway-a2 haproxy frontend
+)
 
 while (( SECONDS < deadline )); do
   all_healthy=true
@@ -127,6 +134,28 @@ fi
 
 echo "Todos los contenedores están saludables."
 
+postgres_primary="$(compose run --rm -T --no-deps db-init psql \
+  -h db-relacional -U postgres -d postgres -tAc \
+  "SELECT CASE WHEN pg_is_in_recovery() THEN 'false' ELSE 'true' END;")"
+check_database_value \
+  "El endpoint db-relacional enruta al primario PostgreSQL" \
+  "$postgres_primary" \
+  "true"
+
+mongo_shards="$(compose exec -T mongos-1 mongosh --quiet --eval \
+  "db.getSiblingDB('config').shards.countDocuments({_id: 'shard1RS'}) + db.getSiblingDB('config').shards.countDocuments({_id: 'shard2RS'})")"
+check_database_value \
+  "MongoDB registró sus dos shards" \
+  "$mongo_shards" \
+  "2"
+
+mongo_shard_key="$(compose exec -T mongos-1 mongosh --quiet --eval \
+  "print(JSON.stringify(db.getSiblingDB('config').collections.findOne({_id: 'medly_audit.eventos_auditoria'}).key))")"
+check_database_value \
+  "MongoDB usa citaId como shard key" \
+  "$mongo_shard_key" \
+  '{"citaId":1}'
+
 test_id="test-$(date +%s)"
 create_payload="$(cat <<JSON
 {
@@ -152,17 +181,16 @@ echo "      Cita creada: $cita_id"
 
 echo
 echo "Verificando persistencia de la misma entrada en ambas bases de datos..."
-postgres_count="$(compose exec -T db-relacional psql -U postgres -d citas_db -tAc \
+postgres_count="$(compose run --rm -T --no-deps db-init psql \
+  -h db-relacional -U postgres -d citas_db -tAc \
   "SELECT count(*) FROM citas WHERE cita_id = '$cita_id' AND paciente_id = 'PAC-TEST' AND estado = 'PENDIENTE';")"
 check_database_value \
   "PostgreSQL contiene la cita $cita_id en estado PENDIENTE" \
   "$postgres_count" \
   "1"
 
-mongo_count="$(compose exec -T atlas-local mongosh \
-  "mongodb://localhost:27017/medly_audit?directConnection=true" \
-  --quiet --eval \
-  "db.eventos_auditoria.countDocuments({citaId: '$cita_id', tipoOperacion: 'CREACION', estadoCita: 'PENDIENTE', resultado: 'SUCCESS'})")"
+mongo_count="$(compose exec -T mongos-1 mongosh --quiet --eval \
+  "db.getSiblingDB('medly_audit').eventos_auditoria.countDocuments({citaId: '$cita_id', tipoOperacion: 'CREACION', estadoCita: 'PENDIENTE', resultado: 'SUCCESS'})")"
 check_database_value \
   "MongoDB contiene la auditoría de creación para $cita_id" \
   "$mongo_count" \

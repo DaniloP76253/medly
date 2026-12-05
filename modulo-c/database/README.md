@@ -1,110 +1,67 @@
-# Base de Datos — Módulo C (MongoDB Atlas Local)
+# MongoDB — Módulo C
 
-Esta carpeta contiene los scripts de inicialización y datos semilla de la base de datos de auditoría de Medly.
+El Compose despliega un clúster MongoDB fragmentado para `medly_audit`:
 
-## Estructura
+- Un Replica Set de tres miembros para los config servers (`cfgRS`).
+- Dos shards (`shard1RS` y `shard2RS`), cada uno con tres miembros.
+- Dos routers `mongos` para que las aplicaciones no dependan de un shard o de
+  un miembro concreto.
+- `eventos_auditoria` se distribuye con shard key `{ citaId: 1 }`; las consultas
+  por cita se enrutan al shard correspondiente.
 
-```
-database/
-├── init/
-│   └── 01-init-audit.js     # Script de inicialización: colección, índices y datos semilla
-└── README.md
-```
+El Replica Set replica los datos y permite la elección de un primario por shard.
+El sharding distribuye la capacidad de almacenamiento y escritura entre ambos
+shards; no sustituye a la replicación. Todo el despliegue local está en un solo
+host y no sobrevive a la caída de ese host.
 
-## Orquestación Centralizada
+## Conexión y estado
 
-La base de datos de MongoDB Atlas Local (`medly-atlas-local`) se orquesta de forma unificada desde el archivo principal [`docker-compose.yml`](../../docker-compose.yml) en la raíz del proyecto.
+La aplicación C usa la URI de ambos routers:
 
-El servicio fija `hostname: atlas-local`, que es el nombre estable que MongoDB
-usa para anunciar el miembro del Replica Set dentro de la red Compose. También
-se conserva el healthcheck provisto por la imagen de Atlas Local; este espera
-MongoDB, Search y los scripts de inicialización.
-
-```bash
-# Desde la raíz del proyecto:
-docker compose up -d atlas-local
+```text
+mongodb://mongos-1:27017,mongos-2:27017/medly_audit?retryWrites=true&w=majority
 ```
 
-## Características
+Consulta la distribución y los miembros desde `mongos-1`:
 
-- **Imagen**: [`mongodb/mongodb-atlas-local:latest`](https://hub.docker.com/r/mongodb/mongodb-atlas-local) (contenedor oficial de MongoDB Atlas).
-- **Base de Datos**: `medly_audit`
-- **Colección Principal**: `eventos_auditoria`
-- **Índices configurados**:
-  - `idx_cita_id` sobre `citaId`
-  - `idx_tipo_operacion` sobre `tipoOperacion`
-  - `idx_timestamp_desc` sobre `timestamp` (descendente)
-  - `idx_cita_tipo` compuesto sobre `(citaId, tipoOperacion)`
-  - `idx_hash_unique` índice único sobre `hashOperacion` (garantiza inmutabilidad e integridad)
-
-## Conexión a la Base de Datos
-
-- **Desde el host (MongoDB Compass / mongosh)**:
-  ```
-  mongodb://localhost:27017/medly_audit?directConnection=true
-  ```
-
-- **Desde otro contenedor Docker (Módulo C / red `medly-net`)**:
-  ```
-  mongodb://atlas-local:27017/medly_audit?directConnection=true
-  ```
-
-## Reinicializar datos desde cero
-
-Para volver a ejecutar el script `01-init-audit.js` y reiniciar la base de datos:
-```bash
-docker compose down -v
-docker compose up -d
+```sh
+docker compose exec mongos-1 mongosh --quiet --eval "sh.status()"
+docker compose exec mongos-1 mongosh --quiet --eval \
+  "db.getSiblingDB('config').shards.find().toArray()"
 ```
 
-## Configuración persistida del Replica Set
+Para ver los miembros de los shards:
 
-Si los logs muestran `Locally stored replica set configuration does not have a
-valid entry for the current node`, `NodeNotFound`, o un `localConfigSetName`
-distinto de `commandLineSetName`, el volumen conserva el hostname anterior del
-contenedor. Compose fija ahora `hostname: atlas-local`, pero MongoDB no cambia
-automáticamente la configuración ya guardada en `atlas_local_config`.
-
-Confirma los nombres de los volúmenes antes de hacer cambios:
-
-```bash
-sudo docker inspect medly-atlas-local --format \
-  '{{range .Mounts}}{{if .Name}}{{.Name}} -> {{.Destination}}{{println}}{{end}}{{end}}'
+```sh
+docker compose exec shard1-1 mongosh --quiet --eval "rs.status()"
+docker compose exec shard2-1 mongosh --quiet --eval "rs.status()"
 ```
 
-Si necesitas conservar los datos de auditoría, **no borres los volúmenes**;
-respalda la base y reconfigura el Replica Set antes de continuar. Para este
-prototipo, si los datos de auditoría pueden regenerarse desde la semilla, elimina
-solo los volúmenes de Atlas Local. `pgdata` no se toca:
+Los puertos MongoDB no se publican en el host; la aplicación y las herramientas
+de administración se conectan desde los servicios de la red `mongo`.
 
-```bash
-sudo docker compose down
-sudo docker volume rm medly_atlas_local_data medly_atlas_local_config
-sudo docker compose up -d atlas-local
-```
+## Inicialización e índices
 
-Los nombres `medly_atlas_local_data` y `medly_atlas_local_config` corresponden
-al proyecto Compose llamado `medly`. Si el comando `inspect` anterior mostró
-otros nombres, usa esos nombres exactos. Espera hasta que el servicio esté
-`healthy` y verifica que el hostname fijo sea miembro y primario:
+`init-replica-sets.sh` ejecuta `init/00-init-replica-sets.js` y espera a que
+cada conjunto elija su primario. Después de iniciar los dos routers,
+`init-sharded-cluster.sh` ejecuta `init/00-init-sharded-cluster.js`, registra
+ambos shards en `mongos`, habilita sharding e inicializa la colección. El índice
+único `{ citaId: 1, hashOperacion: 1 }`
+mantiene la unicidad por cita y cumple el requisito de prefijo de la shard key.
 
-```bash
-docker compose ps atlas-local
-sudo docker exec medly-atlas-local mongosh --quiet --eval "db.hello()"
-sudo docker exec medly-atlas-local mongosh --quiet --eval "rs.status()"
-```
+Los scripts son idempotentes para el mismo conjunto de volúmenes y se ejecutan
+automáticamente al iniciar `docker compose up`.
 
-`db.hello()` debe mostrar `isWritablePrimary: true` y `me: "atlas-local:27017"`.
-Después, levanta el resto del sistema y consulta la colección:
+## Persistencia y cambio desde el Replica Set anterior
 
-```bash
-sudo docker compose up --build -d
-sudo docker exec medly-atlas-local mongosh \
-  "mongodb://localhost:27017/medly_audit?directConnection=true" \
-  --eval "db.eventos_auditoria.find().sort({timestamp:-1}).pretty()"
-```
+La topología fragmentada usa volúmenes nuevos para config servers y shards; los
+volúmenes anteriores `mongo1_data`, `mongo2_data` y `mongo3_data` no se eliminan
+ni se migran automáticamente. Si el Replica Set anterior contiene auditorías
+que deban conservarse, exporta y migra los datos con `mongodump`/`mongorestore`
+antes de cambiar el servicio. No uses `docker compose down -v` salvo que aceptes
+borrar todos los datos persistidos, incluidos los de PostgreSQL.
 
-> **Advertencia:** eliminar `medly_atlas_local_data` borra los eventos de
-> auditoría actuales; al recrear MongoDB, `01-init-audit.js` vuelve a insertar
-> los datos semilla. No uses `docker compose down -v` para este problema: también
-> borraría el volumen de PostgreSQL.
+El despliegue actual elige sharding para demostrar escalabilidad horizontal.
+La réplica de tres miembros por shard aporta alta disponibilidad; para un
+entorno productivo, cada miembro debe ubicarse en hosts diferentes y contar con
+credenciales, TLS, almacenamiento y monitorización adecuados.

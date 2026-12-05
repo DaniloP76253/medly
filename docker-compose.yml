@@ -8,8 +8,17 @@ x-reintentos: &reintentos
   BACKOFF_MS: ${BACKOFF_MS:-100}
 
 networks:
-  medly-net:
+  frontend:
     driver: bridge
+  servicios:
+    driver: bridge
+    internal: true
+  postgres:
+    driver: bridge
+    internal: true
+  mongo:
+    driver: bridge
+    internal: true
 
 services:
   monitor:
@@ -19,38 +28,195 @@ services:
     volumes:
       - ./monitor/monitor.py:/app/monitor.py:ro
       - monitor_data:/data
-    networks: [medly-net]
-  db-relacional:
-    image: postgres:16-alpine
-    container_name: medly-db-relacional
+    networks: [servicios]
+  etcd-1:
+    image: quay.io/coreos/etcd:v3.5.18
+    container_name: medly-etcd-1
     restart: unless-stopped
-    environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: citas_db
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd-1
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd-1:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd-1:2380
+      - --initial-cluster=etcd-1=http://etcd-1:2380,etcd-2=http://etcd-2:2380,etcd-3=http://etcd-3:2380
+      - --initial-cluster-token=medly-etcd-cluster
+      - --initial-cluster-state=new
     volumes:
-      - pgdata:/var/lib/postgresql/data
-    networks: [medly-net]
+      - etcd1_data:/etcd-data
+    networks: [postgres]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d citas_db"]
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
       interval: 5s
       timeout: 5s
       retries: 10
-      start_period: 10s
+
+  etcd-2:
+    image: quay.io/coreos/etcd:v3.5.18
+    container_name: medly-etcd-2
+    restart: unless-stopped
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd-2
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd-2:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd-2:2380
+      - --initial-cluster=etcd-1=http://etcd-1:2380,etcd-2=http://etcd-2:2380,etcd-3=http://etcd-3:2380
+      - --initial-cluster-token=medly-etcd-cluster
+      - --initial-cluster-state=new
+    volumes:
+      - etcd2_data:/etcd-data
+    networks: [postgres]
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  etcd-3:
+    image: quay.io/coreos/etcd:v3.5.18
+    container_name: medly-etcd-3
+    restart: unless-stopped
+    command:
+      - /usr/local/bin/etcd
+      - --name=etcd-3
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd-3:2379
+      - --listen-peer-urls=http://0.0.0.0:2380
+      - --initial-advertise-peer-urls=http://etcd-3:2380
+      - --initial-cluster=etcd-1=http://etcd-1:2380,etcd-2=http://etcd-2:2380,etcd-3=http://etcd-3:2380
+      - --initial-cluster-token=medly-etcd-cluster
+      - --initial-cluster-state=new
+    volumes:
+      - etcd3_data:/etcd-data
+    networks: [postgres]
+    healthcheck:
+      test: ["CMD", "etcdctl", "--endpoints=http://127.0.0.1:2379", "endpoint", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pg-1:
+    build:
+      context: ./modulo-b/database
+      dockerfile: Dockerfile.patroni
+    container_name: medly-pg-1
+    hostname: pg-1
+    restart: unless-stopped
+    environment:
+      PATRONI_NAME: pg-1
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg-1:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg-1:5432
+    volumes:
+      - pg1_data:/var/lib/postgresql/data
+    networks: [postgres]
+    depends_on:
+      etcd-1:
+        condition: service_healthy
+      etcd-2:
+        condition: service_healthy
+      etcd-3:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8008/health >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  pg-2:
+    build:
+      context: ./modulo-b/database
+      dockerfile: Dockerfile.patroni
+    container_name: medly-pg-2
+    hostname: pg-2
+    restart: unless-stopped
+    environment:
+      PATRONI_NAME: pg-2
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg-2:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg-2:5432
+    volumes:
+      - pg2_data:/var/lib/postgresql/data
+    networks: [postgres]
+    depends_on:
+      etcd-1:
+        condition: service_healthy
+      etcd-2:
+        condition: service_healthy
+      etcd-3:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8008/health >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  pg-3:
+    build:
+      context: ./modulo-b/database
+      dockerfile: Dockerfile.patroni
+    container_name: medly-pg-3
+    hostname: pg-3
+    restart: unless-stopped
+    environment:
+      PATRONI_NAME: pg-3
+      PATRONI_RESTAPI_CONNECT_ADDRESS: pg-3:8008
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: pg-3:5432
+    volumes:
+      - pg3_data:/var/lib/postgresql/data
+    networks: [postgres]
+    depends_on:
+      etcd-1:
+        condition: service_healthy
+      etcd-2:
+        condition: service_healthy
+      etcd-3:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8008/health >/dev/null"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+
+  db-relacional:
+    image: haproxy:3.0-alpine
+    container_name: medly-db-relacional
+    restart: unless-stopped
+    volumes:
+      - ./haproxy/postgres.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks: [postgres]
+    depends_on:
+      pg-1:
+        condition: service_healthy
+      pg-2:
+        condition: service_healthy
+      pg-3:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "haproxy", "-c", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
 
   db-init:
     image: postgres:16-alpine
-    container_name: medly-db-init
     restart: "no"
     environment:
       PGPASSWORD: postgres
     volumes:
       - ./modulo-b/database/init:/scripts:ro
-    networks: [medly-net]
+    networks: [postgres]
     depends_on:
       db-relacional:
         condition: service_healthy
-    command: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "db-relacional", "-U", "postgres", "-d", "citas_db", "-f", "/scripts/01-create-partitioned-citas.sql"]
+    command: ["sh", "/scripts/wait-and-init-postgres.sh"]
 
   modulo-b: &servicio-b
     build:
@@ -60,13 +226,13 @@ services:
     restart: unless-stopped
     environment: &entorno-b
       NODE_ID: dominio-b1
-      DATABASE_URL: postgresql://postgres:postgres@db-relacional:5432/citas_db
       DB_HOST: db-relacional
       DB_PORT: 5432
       DB_USER: postgres
       DB_PASSWORD: postgres
       DB_NAME: citas_db
-    networks: [medly-net]
+      DATABASE_URL: postgresql+psycopg2://postgres:postgres@db-relacional:5432/citas_db
+    networks: [servicios, postgres]
     depends_on:
       db-init:
         condition: service_completed_successfully
@@ -84,14 +250,161 @@ services:
       <<: *entorno-b
       NODE_ID: dominio-b2
 
-  mongo-1:
+  config-1:
     image: mongo:7.0
-    container_name: medly-mongo-1
-    hostname: mongo-1
+    container_name: medly-config-1
+    hostname: config-1
     restart: unless-stopped
-    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
-    volumes: [mongo1_data:/data/db]
-    networks: [medly-net]
+    command: ["mongod", "--configsvr", "--replSet", "cfgRS", "--bind_ip_all"]
+    volumes: [config1_data:/data/db]
+    networks: [mongo]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27019", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  config-2:
+    image: mongo:7.0
+    container_name: medly-config-2
+    hostname: config-2
+    restart: unless-stopped
+    command: ["mongod", "--configsvr", "--replSet", "cfgRS", "--bind_ip_all"]
+    volumes: [config2_data:/data/db]
+    networks: [mongo]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27019", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  config-3:
+    image: mongo:7.0
+    container_name: medly-config-3
+    hostname: config-3
+    restart: unless-stopped
+    command: ["mongod", "--configsvr", "--replSet", "cfgRS", "--bind_ip_all"]
+    volumes: [config3_data:/data/db]
+    networks: [mongo]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27019", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  shard1-1:
+    image: mongo:7.0
+    container_name: medly-shard1-1
+    hostname: shard1-1
+    restart: unless-stopped
+    command: ["mongod", "--shardsvr", "--replSet", "shard1RS", "--bind_ip_all"]
+    volumes: [shard11_data:/data/db]
+    networks: [mongo]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27018", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  shard1-2:
+    image: mongo:7.0
+    container_name: medly-shard1-2
+    hostname: shard1-2
+    restart: unless-stopped
+    command: ["mongod", "--shardsvr", "--replSet", "shard1RS", "--bind_ip_all"]
+    volumes: [shard12_data:/data/db]
+    networks: [mongo]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27018", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  shard1-3:
+    image: mongo:7.0
+    container_name: medly-shard1-3
+    hostname: shard1-3
+    restart: unless-stopped
+    command: ["mongod", "--shardsvr", "--replSet", "shard1RS", "--bind_ip_all"]
+    volumes: [shard13_data:/data/db]
+    networks: [mongo]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27018", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  shard2-1:
+    image: mongo:7.0
+    container_name: medly-shard2-1
+    hostname: shard2-1
+    restart: unless-stopped
+    command: ["mongod", "--shardsvr", "--replSet", "shard2RS", "--bind_ip_all"]
+    volumes: [shard21_data:/data/db]
+    networks: [mongo]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27018", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  shard2-2:
+    image: mongo:7.0
+    container_name: medly-shard2-2
+    hostname: shard2-2
+    restart: unless-stopped
+    command: ["mongod", "--shardsvr", "--replSet", "shard2RS", "--bind_ip_all"]
+    volumes: [shard22_data:/data/db]
+    networks: [mongo]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27018", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  shard2-3:
+    image: mongo:7.0
+    container_name: medly-shard2-3
+    hostname: shard2-3
+    restart: unless-stopped
+    command: ["mongod", "--shardsvr", "--replSet", "shard2RS", "--bind_ip_all"]
+    volumes: [shard23_data:/data/db]
+    networks: [mongo]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--host", "localhost:27018", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  mongos-1:
+    image: mongo:7.0
+    container_name: medly-mongos-1
+    hostname: mongos-1
+    restart: unless-stopped
+    command:
+      - mongos
+      - --configdb
+      - cfgRS/config-1:27019,config-2:27019,config-3:27019
+      - --bind_ip_all
+    networks: [mongo]
+    depends_on:
+      config-1:
+        condition: service_healthy
+      config-2:
+        condition: service_healthy
+      config-3:
+        condition: service_healthy
+      mongo-rs-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
       interval: 5s
@@ -99,14 +412,26 @@ services:
       retries: 20
       start_period: 10s
 
-  mongo-2:
+  mongos-2:
     image: mongo:7.0
-    container_name: medly-mongo-2
-    hostname: mongo-2
+    container_name: medly-mongos-2
+    hostname: mongos-2
     restart: unless-stopped
-    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
-    volumes: [mongo2_data:/data/db]
-    networks: [medly-net]
+    command:
+      - mongos
+      - --configdb
+      - cfgRS/config-1:27019,config-2:27019,config-3:27019
+      - --bind_ip_all
+    networks: [mongo]
+    depends_on:
+      config-1:
+        condition: service_healthy
+      config-2:
+        condition: service_healthy
+      config-3:
+        condition: service_healthy
+      mongo-rs-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
       interval: 5s
@@ -114,36 +439,47 @@ services:
       retries: 20
       start_period: 10s
 
-  mongo-3:
+  mongo-rs-init:
     image: mongo:7.0
-    container_name: medly-mongo-3
-    hostname: mongo-3
-    restart: unless-stopped
-    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
-    volumes: [mongo3_data:/data/db]
-    networks: [medly-net]
-    healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 10s
-
-  mongo-init:
-    image: mongo:7.0
-    container_name: medly-mongo-init
+    container_name: medly-mongo-rs-init
     restart: "no"
     volumes:
       - ./modulo-c/database:/scripts:ro
-    networks: [medly-net]
+    networks: [mongo]
     depends_on:
-      mongo-1:
+      config-1:
         condition: service_healthy
-      mongo-2:
+      config-2:
         condition: service_healthy
-      mongo-3:
+      config-3:
         condition: service_healthy
-    entrypoint: ["sh", "/scripts/init-replica-set.sh"]
+      shard1-1:
+        condition: service_healthy
+      shard1-2:
+        condition: service_healthy
+      shard1-3:
+        condition: service_healthy
+      shard2-1:
+        condition: service_healthy
+      shard2-2:
+        condition: service_healthy
+      shard2-3:
+        condition: service_healthy
+    entrypoint: ["sh", "/scripts/init-replica-sets.sh"]
+
+  mongo-sharding-init:
+    image: mongo:7.0
+    container_name: medly-mongo-sharding-init
+    restart: "no"
+    volumes:
+      - ./modulo-c/database:/scripts:ro
+    networks: [mongo]
+    depends_on:
+      mongos-1:
+        condition: service_healthy
+      mongos-2:
+        condition: service_healthy
+    entrypoint: ["sh", "/scripts/init-sharded-cluster.sh"]
 
   modulo-c: &servicio-c
     build:
@@ -153,12 +489,16 @@ services:
     restart: unless-stopped
     environment: &entorno-c
       NODE_ID: auditoria-c1
-      MONGODB_URI: mongodb://mongo-1:27017,mongo-2:27017,mongo-3:27017/medly_audit?replicaSet=rs0&retryWrites=true&w=majority
+      MONGODB_URI: mongodb://mongos-1:27017,mongos-2:27017/medly_audit?retryWrites=true&w=majority&serverSelectionTimeoutMS=10000
       MONGODB_DATABASE: medly_audit
-    networks: [medly-net]
+    networks: [servicios, mongo]
     depends_on:
-      mongo-init:
+      mongo-sharding-init:
         condition: service_completed_successfully
+      mongos-1:
+        condition: service_healthy
+      mongos-2:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:6001/api/auditoria/health || exit 1"]
       interval: 10s
@@ -185,7 +525,7 @@ services:
       PORT: 8080
       MODULO_B_URL: http://haproxy:5000
       MODULO_C_URL: http://haproxy:6001/api/auditoria
-    networks: [medly-net]
+    networks: [frontend, servicios]
     depends_on:
       modulo-b:
         condition: service_healthy
@@ -210,7 +550,7 @@ services:
       PORT: 8080
       MODULO_B_URL: http://haproxy:5000
       MODULO_C_URL: http://haproxy:6001/api/auditoria
-    networks: [medly-net]
+    networks: [frontend, servicios]
     depends_on:
       modulo-b:
         condition: service_healthy
@@ -231,7 +571,7 @@ services:
       - "8081:8080"
     volumes:
       - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
-    networks: [medly-net]
+    networks: [frontend, servicios]
     depends_on:
       gateway-a1:
         condition: service_healthy
@@ -251,7 +591,7 @@ services:
     restart: unless-stopped
     ports:
       - "3000:80"
-    networks: [medly-net]
+    networks: [frontend]
     depends_on:
       haproxy:
         condition: service_healthy
@@ -264,11 +604,33 @@ services:
 
 volumes:
   monitor_data:
-  pgdata:
+  etcd1_data:
     driver: local
-  mongo1_data:
+  etcd2_data:
     driver: local
-  mongo2_data:
+  etcd3_data:
     driver: local
-  mongo3_data:
+  pg1_data:
+    driver: local
+  pg2_data:
+    driver: local
+  pg3_data:
+    driver: local
+  config1_data:
+    driver: local
+  config2_data:
+    driver: local
+  config3_data:
+    driver: local
+  shard11_data:
+    driver: local
+  shard12_data:
+    driver: local
+  shard13_data:
+    driver: local
+  shard21_data:
+    driver: local
+  shard22_data:
+    driver: local
+  shard23_data:
     driver: local
