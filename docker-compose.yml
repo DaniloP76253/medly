@@ -8,8 +8,13 @@ x-reintentos: &reintentos
   BACKOFF_MS: ${BACKOFF_MS:-100}
 
 networks:
-  medly-net:
-    driver: bridge
+  frontend:
+  servicios:
+    internal: true
+  postgresql:
+    internal: true
+  mongodb:
+    internal: true
 
 services:
   monitor:
@@ -19,38 +24,81 @@ services:
     volumes:
       - ./monitor/monitor.py:/app/monitor.py:ro
       - monitor_data:/data
-    networks: [medly-net]
-  db-relacional:
-    image: postgres:16-alpine
+    networks: [servicios, postgresql]
+
+  # shortcut: un etcd en el host de demostración, usar un quorum en varios hosts para tolerar su caída.
+  etcd:
+    image: quay.io/coreos/etcd:v3.6.5
+    restart: unless-stopped
+    entrypoint: ["/usr/local/bin/etcd"]
+    command: ["--data-dir=/etcd-data", "--listen-client-urls=http://0.0.0.0:2379", "--advertise-client-urls=http://etcd:2379"]
+    volumes: [etcd_data:/etcd-data]
+    networks: [postgresql]
+
+  db-relacional: &postgres
+    build: ./modulo-b/database/ha
+    image: medly-postgres
     container_name: medly-db-relacional
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: citas_db
+      PATRONI_NAME: db-relacional
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: db-relacional:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: db-relacional:8008
     volumes:
       - pgdata:/var/lib/postgresql/data
-    networks: [medly-net]
+      - ./modulo-b/database/ha/bootstrap.yml:/etc/patroni/10-bootstrap.yml:ro
+    networks: [postgresql]
+    depends_on: [etcd]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d citas_db"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
       interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+
+  db-replica:
+    <<: *postgres
+    container_name: medly-db-replica
+    environment:
+      PATRONI_NAME: db-replica
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: db-replica:5432
+      PATRONI_RESTAPI_CONNECT_ADDRESS: db-replica:8008
+    volumes: [pgdata_replica:/var/lib/postgresql/data]
+
+  pg-router:
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    volumes:
+      - ./haproxy/postgresql.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    networks: [postgresql]
+    depends_on: [db-relacional, db-replica]
 
   db-init:
     image: postgres:16-alpine
     container_name: medly-db-init
     restart: "no"
     environment:
+      PGHOST: pg-router
+      PGUSER: postgres
       PGPASSWORD: postgres
+      PGDATABASE: postgres
+      PGCONNECT_TIMEOUT: 3
     volumes:
       - ./modulo-b/database/init:/scripts:ro
-    networks: [medly-net]
-    depends_on:
-      db-relacional:
-        condition: service_healthy
-    command: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "db-relacional", "-U", "postgres", "-d", "citas_db", "-f", "/scripts/01-create-partitioned-citas.sql"]
+    networks: [postgresql]
+    depends_on: [pg-router]
+    command:
+      - sh
+      - -ec
+      - |
+        for intento in $$(seq 60); do
+          if pg_isready -q; then
+            exec psql -v ON_ERROR_STOP=1 -f /scripts/01-create-partitioned-citas.sql
+          fi
+          sleep 2
+        done
+        echo "PostgreSQL no tiene un primario accesible en pg-router:5432" >&2
+        exit 1
 
   modulo-b: &servicio-b
     build:
@@ -60,13 +108,13 @@ services:
     restart: unless-stopped
     environment: &entorno-b
       NODE_ID: dominio-b1
-      DATABASE_URL: postgresql://postgres:postgres@db-relacional:5432/citas_db
-      DB_HOST: db-relacional
+      DATABASE_URL: postgresql://postgres:postgres@pg-router:5432/citas_db?connect_timeout=2
+      DB_HOST: pg-router
       DB_PORT: 5432
       DB_USER: postgres
       DB_PASSWORD: postgres
       DB_NAME: citas_db
-    networks: [medly-net]
+    networks: [servicios, postgresql]
     depends_on:
       db-init:
         condition: service_completed_successfully
@@ -91,7 +139,7 @@ services:
     restart: unless-stopped
     command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     volumes: [mongo1_data:/data/db]
-    networks: [medly-net]
+    networks: [mongodb]
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
       interval: 5s
@@ -106,7 +154,7 @@ services:
     restart: unless-stopped
     command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     volumes: [mongo2_data:/data/db]
-    networks: [medly-net]
+    networks: [mongodb]
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
       interval: 5s
@@ -121,7 +169,7 @@ services:
     restart: unless-stopped
     command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     volumes: [mongo3_data:/data/db]
-    networks: [medly-net]
+    networks: [mongodb]
     healthcheck:
       test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 2)"]
       interval: 5s
@@ -135,7 +183,7 @@ services:
     restart: "no"
     volumes:
       - ./modulo-c/database:/scripts:ro
-    networks: [medly-net]
+    networks: [mongodb]
     depends_on:
       mongo-1:
         condition: service_healthy
@@ -155,7 +203,7 @@ services:
       NODE_ID: auditoria-c1
       MONGODB_URI: mongodb://mongo-1:27017,mongo-2:27017,mongo-3:27017/medly_audit?replicaSet=rs0&retryWrites=true&w=majority
       MONGODB_DATABASE: medly_audit
-    networks: [medly-net]
+    networks: [servicios, mongodb]
     depends_on:
       mongo-init:
         condition: service_completed_successfully
@@ -185,7 +233,7 @@ services:
       PORT: 8080
       MODULO_B_URL: http://haproxy:5000
       MODULO_C_URL: http://haproxy:6001/api/auditoria
-    networks: [medly-net]
+    networks: [servicios]
     depends_on:
       modulo-b:
         condition: service_healthy
@@ -210,7 +258,7 @@ services:
       PORT: 8080
       MODULO_B_URL: http://haproxy:5000
       MODULO_C_URL: http://haproxy:6001/api/auditoria
-    networks: [medly-net]
+    networks: [servicios]
     depends_on:
       modulo-b:
         condition: service_healthy
@@ -228,17 +276,17 @@ services:
     container_name: medly-haproxy
     restart: unless-stopped
     ports:
-      - "8081:8080"
+      - "${MEDLY_API_PORT:-8081}:8080"
     volumes:
       - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
-    networks: [medly-net]
+    networks: [frontend, servicios]
     depends_on:
       gateway-a1:
         condition: service_healthy
       gateway-a2:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "haproxy", "-c", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8404/stats"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -249,14 +297,17 @@ services:
       dockerfile: Dockerfile
     container_name: medly-frontend
     restart: unless-stopped
+    user: "${MEDLY_CONTROL_UID:-1000}:${MEDLY_CONTROL_GID:-1000}"
     ports:
-      - "3000:80"
-    networks: [medly-net]
+      - "127.0.0.1:3000:8080"
+    volumes:
+      - ./monitor:/run/medly-control:ro
+    networks: [frontend]
     depends_on:
       haproxy:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/health | grep -q ok"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/health | grep -q ok"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -264,8 +315,10 @@ services:
 
 volumes:
   monitor_data:
+  etcd_data:
   pgdata:
     driver: local
+  pgdata_replica:
   mongo1_data:
     driver: local
   mongo2_data:

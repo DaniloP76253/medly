@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 COMPOSE_FILE="${COMPOSE_FILE:-docker-compose.yml}"
-GATEWAY_URL="${GATEWAY_URL:-http://localhost:8081}"
+GATEWAY_URL="${GATEWAY_URL:-}"
 WAIT_SECONDS="${WAIT_SECONDS:-180}"
 KEEP_RUNNING=true
 
@@ -98,9 +98,14 @@ compose config -q
 echo "Levantando y construyendo los contenedores..."
 compose up -d --build
 
+if [[ -z "$GATEWAY_URL" ]]; then
+  published="$(compose port haproxy 8080)"
+  GATEWAY_URL="http://localhost:${published##*:}"
+fi
+
 echo "Esperando contenedores saludables (máximo ${WAIT_SECONDS}s)..."
 deadline=$((SECONDS + WAIT_SECONDS))
-services=(db-relacional modulo-b atlas-local modulo-c modulo-a)
+services=(db-relacional db-replica modulo-b modulo-b2 mongo-1 mongo-2 mongo-3 modulo-c modulo-c2 gateway-a1 gateway-a2 haproxy frontend)
 
 while (( SECONDS < deadline )); do
   all_healthy=true
@@ -152,15 +157,15 @@ echo "      Cita creada: $cita_id"
 
 echo
 echo "Verificando persistencia de la misma entrada en ambas bases de datos..."
-postgres_count="$(compose exec -T db-relacional psql -U postgres -d citas_db -tAc \
+postgres_count="$(compose run --rm --no-deps -T db-init psql -d citas_db -tAc \
   "SELECT count(*) FROM citas WHERE cita_id = '$cita_id' AND paciente_id = 'PAC-TEST' AND estado = 'PENDIENTE';")"
 check_database_value \
   "PostgreSQL contiene la cita $cita_id en estado PENDIENTE" \
   "$postgres_count" \
   "1"
 
-mongo_count="$(compose exec -T atlas-local mongosh \
-  "mongodb://localhost:27017/medly_audit?directConnection=true" \
+mongo_count="$(compose exec -T mongo-1 mongosh \
+  "mongodb://mongo-1:27017,mongo-2:27017,mongo-3:27017/medly_audit?replicaSet=rs0" \
   --quiet --eval \
   "db.eventos_auditoria.countDocuments({citaId: '$cita_id', tipoOperacion: 'CREACION', estadoCita: 'PENDIENTE', resultado: 'SUCCESS'})")"
 check_database_value \

@@ -1,0 +1,11 @@
+bootstrap:
+  dcs:
+    ttl: 20
+    loop_wait: 5
+    retry_timeout: 5
+    synchronous_mode: true
+    synchronous_mode_strict: false
+  initdb:
+    - data-checksums
+    - auth-local: peer
+    - auth-host: scram-sha-256

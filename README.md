@@ -1,6 +1,6 @@
 # Medly - Plataforma de gestión de consultas médicas
 
-Medly es una arquitectura de microservicios compuesta por un gateway, un servicio de dominio y un servicio de auditoría. El proyecto utiliza PostgreSQL para las citas y MongoDB Atlas Local para la trazabilidad.
+Medly es una arquitectura de microservicios con gateways, servicios de dominio y servicios de auditoría. Usa PostgreSQL para las citas y un Replica Set de MongoDB para la trazabilidad.
 
 El resumen de la entrega de frontend y arquitectura HA está en
 [`README-ENTREGA.md`](./README-ENTREGA.md).
@@ -9,39 +9,32 @@ El resumen de la entrega de frontend y arquitectura HA está en
 
 |**Componente**|**Tecnología**|**Puerto dentro de Docker**|**Puerto en el host**|
 |---|---|---|---|
-|Frontend - Panel de operaciones|HTML, CSS, JavaScript + Nginx|`80`|`3000`|
-|Módulo A - API Gateway|Node.js + Express|`8080`|`8081`|
-|Módulo B - Servicio de dominio|Python + FastAPI|`5000`|`5000`|
-|Módulo C - Auditoría|Java 17 + Spring Boot|`6001`|`6000`|
-|PostgreSQL|PostgreSQL 16|`5432`|`5433`|
-|MongoDB|MongoDB Atlas Local|`27017`|`27017`|
+|Frontend - Panel de operaciones|HTML, CSS, JavaScript + Nginx|`8080`|`127.0.0.1:3000`|
+|Módulo A - API Gateway|Node.js + Express|`8080`|`8081` por defecto, vía HAProxy|
+|Módulo B - Servicio de dominio|Python + FastAPI|`5000`|Privado|
+|Módulo C - Auditoría|Java 17 + Spring Boot|`6001`|Privado|
+|PostgreSQL|PostgreSQL 16 + Patroni|`5432`|Privado|
+|MongoDB|MongoDB Replica Set|`27017`|Privado|
 
-El panel está disponible en `http://localhost:3000`. El gateway permanece disponible para pruebas directas en `http://localhost:8081`. Los puertos internos son los que utilizan los contenedores para comunicarse entre sí.
+El panel está disponible en `http://localhost:3000`. Para pruebas directas de
+la API, HAProxy usa `http://localhost:8081` por defecto. Puedes configurarlo con
+`MEDLY_API_PORT`.
 
 ### Comunicación interna por DNS de Docker
 
-Todos los servicios pertenecen a la red privada `medly-net` definida en
-[`docker-compose.yml`](./docker-compose.yml). Dentro de esa red, los servicios
-se localizan por su nombre de Compose, no por `localhost`:
+Los servicios se localizan por su nombre de Compose en las redes que comparten.
 
-- Módulo A llama a Módulo B mediante `http://modulo-b:5000`.
-- Módulo A llama a Módulo C mediante `http://modulo-c:6001/api/auditoria`.
-- El frontend entrega los archivos estáticos en el puerto `3000` y reenvía las llamadas `/api` al Módulo A por la red privada.
-- Módulo B llama a PostgreSQL mediante `db-relacional:5432`.
-- Módulo C llama a MongoDB mediante `atlas-local:27017`.
-
-Estas URLs están configuradas en las variables `MODULO_B_URL`, `MODULO_C_URL`,
-`DB_HOST` y `MONGODB_URI` del Compose. Las URLs `localhost` documentadas para
-el host (`3000`, `8081`, `5000`, `6000`, `5433` y `27017`) son únicamente puntos de
-acceso externo para desarrollo y pruebas.
+- `frontend` conecta Nginx con HAProxy para reenviar `/api`.
+- `servicios` conecta HAProxy, los gateways, B, C y el monitor. A accede a las réplicas de B y C a través de HAProxy.
+- `postgresql` conecta B, el monitor, `db-init`, los dos nodos PostgreSQL, etcd y el endpoint de escritura `pg-router:5432`.
+- `mongodb` conecta C, `mongo-init` y los tres miembros de `rs0`.
 
 El panel permite crear citas individuales o en ráfaga, cambiar su estado,
 eliminarlas, filtrar y registrar eventos de auditoría y comprobar la salud
-individual de los servicios. Los identificadores de nodo se envían en las
+de las réplicas. Los identificadores de nodo se envían en las
 respuestas y se guardan en el detalle de cada evento. El catálogo funcional del
-frontend está en [`README-ENTREGA.md`](./README-ENTREGA.md). En el Compose local
-se ejecuta una instancia por módulo; el estado del panel distingue este entorno
-de la topología HA propuesta en [la arquitectura extendida](./docs/arquitectura-ha.md).
+frontend está en [`README-ENTREGA.md`](./README-ENTREGA.md). Compose ejecuta
+dos instancias de cada módulo en un único host.
 
 ## Requisitos
 
@@ -72,7 +65,8 @@ docker compose config -q
 docker compose up --build -d
 ```
 
-Compose inicia los servicios en el orden necesario: primero las bases de datos, después los módulos B y C, luego el gateway y finalmente el frontend. Atlas Local conserva un hostname estable (`atlas-local`) para la configuración de su Replica Set y usa el healthcheck incluido en la imagen para esperar a que MongoDB, Search y los scripts de inicialización estén listos.
+Compose inicia PostgreSQL y los miembros de MongoDB, ejecuta las tareas de
+inicialización y después levanta los módulos de aplicación y el frontend.
 
 Para ver el estado de los servicios:
 
@@ -83,7 +77,7 @@ docker compose ps
 Para seguir los logs:
 
 ```
-docker compose logs -f modulo-a modulo-b modulo-c
+docker compose logs -f gateway-a1 gateway-a2 modulo-b modulo-b2 modulo-c modulo-c2
 ```
 
 Para detener los contenedores sin eliminar los datos:
@@ -106,15 +100,16 @@ Ejecuta estas comprobaciones después de que `docker compose ps` muestre los ser
 
 ```
 curl http://localhost:3000/health
-curl http://localhost:8081/health
-curl http://localhost:8081/api/dashboard/health
+curl http://localhost:3000/api/dashboard/health
 ```
 
-El frontend sirve su comprobación en el puerto `3000`; el gateway informa su nodo en `/health`. El endpoint del dashboard resume también el estado de los módulos B y C y de PostgreSQL y MongoDB.
+El endpoint del dashboard muestra el estado por nodo, los roles de las bases
+y el historial de cambios. La guía de entrega describe cómo habilitar los
+controles locales. [Pruebas de resiliencia](README-ENTREGA.md#probar-caídas-desde-el-dashboard)
 
 ## Prueba automática del flujo completo y persistencia
 
-El script de integración construye y levanta el stack y espera a que los cinco servicios del flujo de datos estén saludables antes de probar:
+El script de integración construye y levanta el stack y espera a que sus servicios estén saludables antes de probar:
 
 1. Crear una cita mediante el módulo A.
 2. Comprobar que esa cita fue persistida en PostgreSQL (Módulo B).
@@ -123,10 +118,9 @@ El script de integración construye y levanta el stack y espera a que los cinco 
 5. Eliminarla mediante el módulo A.
 6. Verificar el rechazo de un payload inválido.
 
-Las comprobaciones de las bases de datos se realizan con `psql` y `mongosh`
-dentro de sus contenedores. Por tanto, además de validar las respuestas HTTP,
-demuestran que una entrada atraviesa el gateway, ambos servicios y ambas
-bases de datos.
+Las comprobaciones usan `psql` mediante `pg-router` y `mongosh` mediante la URI
+del Replica Set. Además de validar las respuestas HTTP, demuestran que una
+entrada atraviesa el gateway, ambos servicios y ambas bases de datos.
     
 
 Desde la raíz del repositorio:
@@ -202,13 +196,7 @@ Con el stack levantado, ejecuta desde la raíz:
 
 ```
 chmod +x modulo-c/test-api.sh
-./modulo-c/test-api.sh
-```
-
-El script usa por defecto `http://localhost:6000/api/auditoria`. También se puede proporcionar otra URL base:
-
-```
-./modulo-c/test-api.sh http://localhost:6000/api/auditoria
+./modulo-c/test-api.sh http://localhost:3000/api/auditoria
 ```
 
 Valida el registro de eventos de creación, actualización y eliminación, la consulta de la traza por cita y el rechazo de un payload inválido.
@@ -284,27 +272,19 @@ MODULO_C_URL=http://localhost:6001/api/auditoria
 ### PostgreSQL
 
 ```
-docker exec -it medly-db-relacional psql -U postgres -d citas_db -c \
+docker compose run --rm --no-deps db-init psql -d citas_db -c \
   "SELECT cita_id, paciente_id, estado, creado_en FROM citas ORDER BY creado_en DESC;"
 ```
 
-El puerto publicado para clientes externos es `5433`; dentro de la red de Compose PostgreSQL utiliza `db-relacional:5432`.
+El comando usa `pg-router:5432`, que dirige la conexión al primario actual.
 
-### MongoDB Atlas Local
+### MongoDB
 
 ```
-docker exec -it medly-atlas-local mongosh \
-  "mongodb://localhost:27017/medly_audit?directConnection=true" \
+docker compose exec mongo-1 mongosh \
+  "mongodb://mongo-1:27017,mongo-2:27017,mongo-3:27017/medly_audit?replicaSet=rs0" \
   --eval "db.eventos_auditoria.find().sort({timestamp: -1}).pretty()"
 ```
-
-URI para MongoDB Compass:
-
-```
-mongodb://localhost:27017/medly_audit?directConnection=true
-```
-
-Los scripts de inicialización de la base de datos se encuentran en `modulo-c/database/init/` y se ejecutan al crear el contenedor por primera vez.
 
 ## Estructura del proyecto
 

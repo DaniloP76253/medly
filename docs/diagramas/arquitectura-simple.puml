@@ -17,7 +17,7 @@ package "Red interna Docker" {
     component "Gateway A1\nNode.js + Express\nSin estado" as A1
     component "Modulo B\nFastAPI\nSin estado" as B
     component "Modulo C\nSpring Boot\nSin estado" as C
-    database "PostgreSQL 16\n4 particiones HASH(cita_id)" as PG
+    database "db-relacional\nPostgreSQL 16 + Patroni" as PG
     database "mongo-1\nPrimario" as M1
   }
 
@@ -25,6 +25,7 @@ package "Red interna Docker" {
     component "Gateway A2\nNode.js + Express\nSin estado" as A2
     component "Dominio B2" as B2
     component "Auditoria C2" as C2
+    database "db-replica\nPostgreSQL 16 + Patroni" as PG2
     database "mongo-2\nSecundario" as M2
     database "mongo-3\nSecundario" as M3
   }
@@ -45,9 +46,16 @@ HAProxy --> B
 HAProxy --> B2
 HAProxy --> C
 HAProxy --> C2
-B2 --> PG
+component "pg-router:5432\nHAProxy TCP" as PgRouter
+component "etcd" as Etcd
+B --> PgRouter : SQL
+B2 --> PgRouter : SQL
+PgRouter --> PG : si es primario
+PgRouter --> PG2 : si es primario
+PG <..> PG2 : replicacion
+PG ..> Etcd : eleccion
+PG2 ..> Etcd : eleccion
 C2 --> M1
-B --> PG : SQL
 C --> M1 : escritura / consulta
 M1 ..> M2 : replicacion
 M1 ..> M3 : replicacion

@@ -143,14 +143,20 @@ form input:focus, form textarea:focus, form select:focus { border-color: #77bfb2
 .health-divider { height: 1px; margin: 5px 0 11px; background: #edf1f1; }
 .database-heading { display: flex; align-items: center; justify-content: space-between; }
 .database-heading h3 { margin: 0; color: #5a6e74; font-size: 10px; font-weight: 700; }
-.db-scope { color: #a5afb1; font-size: 8px; font-weight: 700; letter-spacing: .7px; }
-.database-list { display: flex; gap: 9px; margin-top: 9px; }
-.database-card { display: flex; flex: 1; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 8px 9px; border: 1px solid #edf1f1; border-radius: 6px; background: #fbfcfc; }
+.database-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 9px; margin-top: 9px; }
+.database-card { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; padding: 8px 9px; border: 1px solid #edf1f1; border-radius: 6px; background: #fbfcfc; }
 .database-name { overflow: hidden; color: #61757a; font-size: 10px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.db-state { font-size: 8px; }
-.failover-summary { display: flex; align-items: center; gap: 7px; margin-top: 11px; padding-top: 10px; border-top: 1px solid #edf1f1; color: #8a989b; font-size: 9px; }
-.summary-check { display: grid; width: 15px; height: 15px; place-items: center; border-radius: 50%; background: #e8f6f0; color: #20816c; font-size: 10px; font-weight: 700; }
-.failover-summary.has-events .summary-check { background: #fff3e5; color: #be7c29; }
+.db-state { font-size: 8px; white-space: normal; }
+.resilience-panel { margin-bottom: 17px; scroll-margin-top: 78px; }
+.resilience-panel h3 { margin-bottom: 10px; color: #40555d; font-size: 13px; }
+.resilience-panel .form-message:empty { display: none; }
+.resilience-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 20px; margin-top: 13px; }
+.resilience-grid td, .resilience-grid th { padding: 0 8px; }
+.resilience-grid .button { min-height: 28px; }
+.failover-summary { max-height: 27rem; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.failover-summary li { padding: 9px 0; border-bottom: 1px solid #edf1f1; color: #53686f; font-size: 11px; overflow-wrap: anywhere; }
+.failover-summary li > :first-child { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px; margin-bottom: 4px; }
+.failover-summary time { color: #61757a; font-variant-numeric: tabular-nums; }
 .loading-row { padding: 13px 0; color: #98a5a8; font-size: 10px; }
 
 .table-panel { margin-bottom: 17px; padding: 19px 0 0; }
@@ -207,6 +213,9 @@ tbody tr:first-child td { border-top: 0; }
   .nav-link { justify-content: center; padding: 0; }
   .main-content { margin-left: 68px; }
   .content-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 1150px) {
+  .resilience-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 580px) {
   .topbar { height: 56px; padding: 0 15px; }

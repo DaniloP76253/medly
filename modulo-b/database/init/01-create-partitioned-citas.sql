@@ -1,3 +1,8 @@
+SELECT 'CREATE DATABASE citas_db'
+WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'citas_db')
+\gexec
+\connect citas_db
+
 CREATE TABLE IF NOT EXISTS creaciones (
     clave VARCHAR(128) PRIMARY KEY, huella VARCHAR(64) NOT NULL,
     cita_id VARCHAR(50) NOT NULL, creado_en VARCHAR(50) NOT NULL

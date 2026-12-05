@@ -32,6 +32,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h4"/></svg>
             <span>Auditoría</span>
           </a>
+          <a class="nav-link" href="#resiliencia" aria-label="Pruebas de resiliencia">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
+            <span>Resiliencia</span>
+          </a>
         </nav>
 
         <div class="sidebar-bottom">
@@ -88,9 +92,9 @@
               <div class="metric-foot">Gateway, dominio y auditoría</div>
             </article>
             <article class="metric-card">
-              <div class="metric-top"><span class="metric-label">Failovers detectados</span><span class="metric-icon amber"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l2 3h8M20 7l-3-3M20 7l-3 3M20 17h-6l-2-3H4M4 17l3-3M4 17l3 3"/></svg></span></div>
-              <div id="metric-failovers" class="metric-value">0</div>
-              <div class="metric-foot">Eventos reportados por el entorno</div>
+              <div class="metric-top"><span class="metric-label">Cambios observados</span><span class="metric-icon amber"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h6l2 3h8M20 7l-3-3M20 7l-3 3M20 17h-6l-2-3H4M4 17l3-3M4 17l3 3"/></svg></span></div>
+              <div id="metric-failovers" class="metric-value">—</div>
+              <div class="metric-foot"><a class="text-link" href="#resiliencia">Ver historial</a></div>
             </article>
           </section>
 
@@ -125,9 +129,8 @@
               </div>
               <div id="nodes-list" class="health-list"><div class="loading-row">Consultando servicios...</div></div>
               <div class="health-divider"></div>
-              <div class="database-heading"><h3>Bases de datos</h3><span class="db-scope">CONEXIÓN</span></div>
+              <div class="database-heading"><h3>Bases de datos</h3></div>
               <div id="databases-list" class="database-list"><div class="loading-row">Consultando bases de datos...</div></div>
-              <div id="failover-summary" class="failover-summary"><span class="summary-check">✓</span><span>Sin eventos de failover reportados.</span></div>
               <p id="circuitos" class="updated-label"></p>
             </section>
           </div>
@@ -206,6 +209,30 @@
                 <thead><tr><th>OPERACIÓN</th><th>CITA</th><th>ESTADO</th><th>FECHA</th><th>NODOS QUE ATENDIERON</th></tr></thead>
                 <tbody id="audit-body"><tr><td class="empty-cell" colspan="5">Cargando auditoría...</td></tr></tbody>
               </table>
+            </div>
+          </section>
+
+          <section id="resiliencia" class="panel resilience-panel" aria-labelledby="resilience-title">
+            <div class="panel-heading">
+              <h2 id="resilience-title">Pruebas de resiliencia</h2>
+              <button id="connect-controls" class="button button-secondary" type="button">Conectar controles</button>
+            </div>
+            <p id="resilience-setup" class="panel-copy">Ejecuta <code>python3 monitor/control.py</code> desde el proyecto y conecta los controles para detener o levantar nodos.</p>
+            <p id="resilience-message" class="form-message" role="status"></p>
+            <div class="resilience-grid">
+              <div>
+                <h3>Estado por servicio</h3>
+                <div class="table-scroll">
+                  <table aria-label="Servicios del laboratorio">
+                    <thead><tr><th scope="col">Servicio</th><th scope="col">Disponibilidad</th><th scope="col">Docker</th><th scope="col">Acción</th></tr></thead>
+                    <tbody id="resilience-nodes"><tr><td class="empty-cell" colspan="4">Consultando servicios…</td></tr></tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h3>Historial de eventos</h3>
+                <ul id="failover-summary" class="failover-summary"><li>Consultando historial…</li></ul>
+              </div>
             </div>
           </section>
 

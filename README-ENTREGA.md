@@ -6,11 +6,10 @@ instrucciones generales del proyecto.
 
 ## Estado de la entrega
 
-El repositorio contiene una implementación académica de alta disponibilidad:
-HAProxy distribuye las peticiones entre dos gateways, MongoDB utiliza un Replica
-Set de tres nodos y PostgreSQL almacena las citas en cuatro particiones hash.
-Todo se ejecuta en un único host, por lo que las zonas de disponibilidad del
-informe son lógicas y no protegen frente a la caída completa del computador.
+HAProxy distribuye las peticiones entre dos gateways, dos instancias de B y
+dos de C. MongoDB utiliza un Replica Set de tres nodos. PostgreSQL usa un
+primario y una réplica para las citas, que se almacenan en cuatro particiones
+hash. Todo se ejecuta en un único host Docker.
 
 ## Inicio rápido
 
@@ -23,14 +22,22 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Si ya se ejecutó una versión anterior, el servicio `db-init` migra la tabla
-existente sin borrar sus filas: conserva la tabla original como
-`citas_legacy`, crea `citas` particionada y copia los registros. El comando
-`docker compose down -v` solo debe usarse cuando se quiera borrar de forma
-intencional toda la información local.
+Si ya se ejecutó una versión anterior, actualiza con el mismo proyecto de
+Compose para reutilizar su volumen `pgdata`. Patroni adopta ese volumen y
+crea la réplica en `pgdata_replica`. Si la tabla de citas aún es la antigua,
+`db-init` la conserva como `citas_legacy` y copia sus filas a la tabla particionada.
 
 Abre el panel en <http://localhost:3000>. El gateway también está publicado en
-<http://localhost:8081> para consultas directas.
+<http://localhost:8081> por defecto para consultas directas.
+
+Si el puerto `8081` ya está ocupado, guarda `MEDLY_API_PORT=8082` en el archivo
+`.env` de la raíz del proyecto. Usa un puerto libre en tu equipo. Docker Compose
+lee ese valor en cada arranque.
+
+```sh
+docker compose up -d
+curl http://localhost:8082/health
+```
 
 Para detener el stack sin borrar los datos:
 
@@ -59,11 +66,12 @@ HAProxy dentro de la red Docker, así el navegador usa un único origen.
 - **Auditoría:** lista eventos persistidos en MongoDB y permite consultar todos
   los eventos, filtrar por cita, tipo de operación o rango de fechas. Incluye un
   formulario manual para invocar el registro de eventos, útil en demostraciones.
-- **Salud:** consulta el gateway, los módulos B y C, PostgreSQL y MongoDB; se
-  actualiza cada 12 segundos, se puede actualizar manualmente y tiene una
-  comprobación individual para cada servicio.
-- **Failover:** HAProxy retira un gateway que falle sus comprobaciones HTTP y
-  continúa enviando tráfico al gateway saludable.
+- **Salud:** muestra A1/A2, B1/B2, C1/C2, los dos nodos de PostgreSQL y los tres
+  de MongoDB con sus roles. El monitor consulta HAProxy, Patroni y la topología
+  del Replica Set de MongoDB.
+- **Pruebas de resiliencia:** muestra disponibilidad, estado de Docker y
+  controles para detener o levantar un servicio. El historial del monitor
+  conserva los últimos 100 cambios de disponibilidad y de primario.
 
 El Replica Set de MongoDB realiza la elección de un nuevo primario si el nodo
 actual deja de estar disponible y conserva las escrituras con confirmación de
@@ -73,11 +81,11 @@ mayoría.
 
 ### Endpoints nuevos o extendidos
 
-Todas las llamadas del navegador pasan por Nginx y el gateway, bajo el prefijo
-`/api`. Los botones de comprobación llaman a las rutas individuales de salud;
-el panel también consulta el endpoint agregado.
+Las llamadas de la aplicación pasan por Nginx y HAProxy, bajo el prefijo
+`/api`. Si caen ambos gateways, HAProxy sirve la salud agregada desde el
+monitor. Los controles se conectan al controlador local por separado.
 
-| Método | Ruta relativa al gateway | Función disponible en el frontend |
+| Método | Ruta bajo `/api` | Función |
 |---|---|---|
 | `GET` | `/health/gateway` | Comprobar el estado del gateway. |
 | `GET` | `/health/dominio` | Comprobar el módulo B y su base de datos. |
@@ -98,9 +106,7 @@ auditoría desde el gateway. El registro manual está disponible para probar el
 endpoint de auditoría y puede generar eventos que no correspondan a una
 transacción real de cita.
 
-El endpoint de Módulo A `GET /health` permanece disponible para comprobaciones
-externas, y Nginx responde `GET /health` en el puerto del frontend. En la
-interfaz, la comprobación individual del gateway usa `/api/health/gateway`.
+El Módulo A y Nginx exponen `GET /health` para comprobar su propia salud.
 
 ### Identificación de los nodos
 
@@ -124,23 +130,87 @@ de nodo.
 
 ```sh
 curl http://localhost:3000/health
-curl http://localhost:8081/health
-curl http://localhost:8081/api/dashboard/health
-curl http://localhost:8081/api/health/gateway
-curl http://localhost:8081/api/health/dominio
-curl http://localhost:8081/api/health/auditoria
-curl http://localhost:8081/api/citas
-curl http://localhost:8081/api/auditoria/eventos
+curl http://localhost:3000/api/dashboard/health
+curl http://localhost:3000/api/citas
+curl http://localhost:3000/api/auditoria/eventos
+```
+
+## Probar caídas desde el dashboard
+
+Con el stack levantado, ejecuta desde la raíz del proyecto:
+
+```sh
+python3 monitor/control.py
+```
+
+Abre [Pruebas de resiliencia](http://localhost:3000/#resiliencia) y pulsa
+**Conectar controles**. El panel se publica en la interfaz local. Nginx pasa las
+solicitudes al controlador mediante el socket Unix privado `monitor/control.sock`.
+El controlador y Nginx usan el mismo UID para acceder al socket. Compose usa
+`1000` por defecto. Si tu usuario tiene otro UID, configura `MEDLY_CONTROL_UID`
+con el valor de `id -u` antes de recrear el frontend.
+
+**Detener** y **Levantar** actúan
+sobre el contenedor seleccionado. El controlador obtiene su identificador
+del Compose de Medly para actuar solo sobre ese nodo.
+
+1. Detén B2 y espera a que la columna **Disponibilidad** y el historial
+   reflejen la caída. Levántalo y verifica que se registre su recuperación.
+2. Para probar PostgreSQL, espera que el secundario se muestre como
+   `SECONDARY · síncrona`. Detén el nodo marcado como `PRIMARY`, verifica
+   el cambio de primario en el historial y levanta el nodo detenido.
+3. Repite con el primario de MongoDB cuando sus dos secundarios estén disponibles.
+
+La columna **Docker** indica el estado del contenedor. **Disponibilidad**
+indica el resultado de las comprobaciones del monitor, que pueden tardar
+unos segundos más. El historial registra transiciones observadas por el
+monitor en `monitor_data`.
+
+```sh
+python3 -m unittest discover -s tests -p 'test_dashboard.py'
 ```
 
 ## Arquitectura implementada y evolución futura
 
-La explicación vigente se encuentra en
-[`docs/segundo-entregable.md`](docs/segundo-entregable.md). El Compose implementa
-un HAProxy, dos gateways sin estado, un módulo de dominio, un módulo de auditoría,
-PostgreSQL con cuatro particiones y un Replica Set MongoDB de tres miembros. El
-sharding de auditorías mediante `{ citaId: "hashed" }` se mantiene como diseño
-futuro y no se presenta como una característica desplegada.
+Compose separa las redes `frontend`, `servicios`, `postgresql` y `mongodb`.
+Ambas instancias de B se conectan a `pg-router:5432`. Patroni usa etcd para
+elegir al primario y HAProxy consulta `/primary` para dirigir las conexiones al
+nodo con el rol de escritura. Si cambia el primario, B obtiene conexiones nuevas
+en el mismo endpoint. Las escrituras en curso pueden necesitar un reintento.
+
+PostgreSQL usa replicación síncrona cuando ambos nodos están disponibles.
+Tras promover a la réplica, el nuevo primario puede seguir aceptando escrituras
+mientras es el único nodo disponible. Este despliegue usa un solo etcd.
+El sharding de MongoDB se mantiene como diseño futuro en
+[`docs/segundo-entregable.md`](docs/segundo-entregable.md).
+
+### Comprobar la promoción de PostgreSQL
+
+Usa un entorno de prueba. Identifica al primario antes de detenerlo. PostgreSQL
+debe mostrar la réplica como `streaming` y `sync`, y Patroni como `Sync Standby`.
+
+```sh
+docker compose run --rm --no-deps db-init psql -d citas_db -c \
+  "SELECT application_name, state, sync_state FROM pg_stat_replication;"
+docker compose exec db-relacional /opt/patroni/bin/patronictl -c /etc/patroni list
+docker compose ps modulo-b modulo-b2
+```
+
+Si el primario es `db-relacional`, detenlo y vuelve a lanzar la consulta al
+router hasta que responda. Si el primario es `db-replica`, usa ese nombre para
+detener y luego levantar el mismo servicio.
+
+```sh
+docker compose stop db-relacional
+docker compose run --rm --no-deps db-init psql -d citas_db -c \
+  "SELECT pg_is_in_recovery() AS en_recuperacion;"
+curl -fsS http://localhost:3000/api/citas
+docker compose ps modulo-b modulo-b2
+docker compose start db-relacional
+```
+
+El router debe responder `en_recuperacion = f`. Comprueba que el panel puede
+crear una cita y que las dos instancias de B mantienen su tiempo de ejecución.
 
 ## Diagramas PlantUML
 

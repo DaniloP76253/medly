@@ -1,0 +1,26 @@
+scope: medly-postgresql
+
+etcd3:
+  host: etcd:2379
+
+restapi:
+  listen: 0.0.0.0:8008
+
+postgresql:
+  listen: 0.0.0.0:5432
+  data_dir: /var/lib/postgresql/data
+  authentication:
+    superuser:
+      username: postgres
+      password: postgres
+    # La cuenta ya existe en el volumen de PostgreSQL de la entrega anterior.
+    replication:
+      username: postgres
+      password: postgres
+  use_pg_rewind: true
+  parameters:
+    wal_log_hints: "on"
+  pg_hba:
+    - local all all peer
+    - host replication postgres all scram-sha-256
+    - host all postgres all scram-sha-256

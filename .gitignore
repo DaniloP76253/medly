@@ -12,3 +12,4 @@ env/
 venv/
 modulo-b/__pycache__/
 modulo-b/.pytest_cache/
+/monitor/control.sock

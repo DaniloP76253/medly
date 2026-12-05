@@ -3,10 +3,8 @@
 ## Alcance
 
 Esta es la arquitectura objetivo propuesta para alta disponibilidad y crecimiento.
-El Compose actual se mantiene como entorno local de demostración: levanta una
-instancia de cada módulo y una instancia de cada base de datos. El panel muestra
-esa diferencia para no presentar las réplicas o los failovers propuestos como si
-ya estuvieran desplegados.
+El Compose de demostración levanta dos instancias de A, B y C, dos nodos
+PostgreSQL gestionados por Patroni y tres miembros de MongoDB en un mismo host.
 
 ## Topología propuesta
 
@@ -49,7 +47,7 @@ ya estuvieran desplegados.
 
 [Diagrama PlantUML: conmutación por error](diagramas/failover-datos.puml)
 
-El frontend solo llama al gateway. Las respuestas incluyen identificadores de
+Las respuestas del gateway incluyen identificadores de
 nodo (`X-Node-Id`, `X-Domain-Node`, `X-Audit-Node`), y cada evento de auditoría
 guarda los nodos gateway, dominio y auditoría en `detalleOperacion`. Así el panel
 puede atribuir una operación histórica sin asumir que todas las instancias son
@@ -69,25 +67,22 @@ El panel está en `frontend/` y se publica en `http://localhost:3000`. Sirve par
 
 - Registrar una cita o una ráfaga controlada de 2 a 20 citas.
 - Consultar las citas activas en PostgreSQL y sus eventos en MongoDB.
-- Ver el estado de los módulos, las bases de datos y los identificadores de nodo.
-- Ver eventos de failover reportados por el entorno; el Compose local no dispone
-  de un coordinador de failover, así que no genera eventos de conmutación.
+- Ver la disponibilidad de cada réplica de aplicación y el rol de cada nodo de base de datos.
+- Consultar los cambios de disponibilidad y de primario observados por el monitor.
+- Detener o levantar nodos con el controlador local de pruebas.
 
 El backend expone `GET /api/citas` para la lista y `GET /api/dashboard/health`
-para el resumen de salud. El endpoint de salud del módulo B verifica la conexión
-SQL y el del módulo C ejecuta `ping` contra MongoDB. Las réplicas, proxies
-redundantes, clústeres y particionamiento de la arquitectura objetivo aún deben
-implementarse y probarse antes del entregable final.
+para el resumen de salud. El monitor consulta las estadísticas de HAProxy, los
+roles en Patroni y la topología de MongoDB. Los controles se habilitan en la
+[sección de pruebas de resiliencia](../README-ENTREGA.md#probar-caídas-desde-el-dashboard).
 
 ## Decisiones para la siguiente etapa
 
 1. Desplegar cada réplica en un host/nodo distinto; varias réplicas en un único
    host Docker no eliminan la falla del host.
-2. Añadir claves de idempotencia y retries con backoff en las llamadas de
-   escritura, y documentar timeouts/circuit breaker.
-3. Medir RTO/RPO, latencia p95/p99, TPS y tasa HTTP 5xx en escenarios de caída,
+2. Medir RTO/RPO, latencia p95/p99, TPS y tasa HTTP 5xx en escenarios de caída,
    pérdida de red y carga sostenida.
-4. Ajustar el número de particiones y shards con datos de carga, y automatizar
+3. Ajustar el número de particiones y shards con datos de carga, y automatizar
    el aprovisionamiento de volúmenes por nodo.
 
 Como objetivos iniciales de diseño —todavía no medidos— se propone recuperar el

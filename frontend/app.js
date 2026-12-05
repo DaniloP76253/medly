@@ -7,9 +7,21 @@ const manageMessage = document.querySelector('#manage-message');
 const auditFilterForm = document.querySelector('#audit-filter-form');
 const manualAuditForm = document.querySelector('#manual-audit-form');
 const toast = document.querySelector('#toast');
+const resilienceNodes = document.querySelector('#resilience-nodes');
+const resilienceMessage = document.querySelector('#resilience-message');
+const connectControls = document.querySelector('#connect-controls');
+const CONTROLS = '/controles/nodos';
+const eventTime = new Intl.DateTimeFormat('es-CL', { dateStyle: 'short', timeStyle: 'medium' });
+const availability = { UP: 'Disponible', DOWN: 'No disponible', UNKNOWN: 'Sin información' };
 
 let toastTimer;
 let activeAuditQuery = { kind: 'all' };
+let healthRequest;
+let observedNodes = new Map();
+let dockerNodes = null;
+let checkingDocker = false;
+let runningAction = false;
+let renderedRows;
 
 const escapeHTML = (value) => String(value ?? '—').replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -65,12 +77,15 @@ function serviceIcon(service) {
 function renderHealth(data) {
   const nodes = Array.isArray(data.nodes) ? data.nodes : [];
   const databases = Array.isArray(data.databases) ? data.databases : [];
+  observedNodes = new Map([...nodes, ...databases].filter((node) => node.composeService)
+    .map((node) => [node.composeService, node]));
+  renderResilience();
   const available = nodes.filter((node) => node.status === 'UP').length;
   const circuitos = data.circuitos;
   document.querySelector('#circuitos').textContent = circuitos
     ? `Circuitos de ${circuitos.gateway} · Dominio: ${circuitos.dominio} · Auditoría: ${circuitos.auditoria}`
     : '';
-  document.querySelector('#metric-services').textContent = `${available}/${nodes.length || 3}`;
+  document.querySelector('#metric-services').textContent = nodes.length ? `${available}/${nodes.length}` : '—';
   document.querySelector('#metric-failovers').textContent = String(data.failoverEvents?.length || 0);
 
   document.querySelector('#nodes-list').innerHTML = nodes.length
@@ -81,7 +96,7 @@ function renderHealth(data) {
           <div><div class="health-name">${escapeHTML(node.name)}</div><div class="health-node">${escapeHTML(node.nodeId || 'nodo sin identificar')}</div></div>
         </div>
         <div class="health-actions">
-          <span class="health-state" data-state="${stateClass(node.status)}" data-health-status>${node.status === 'UP' ? 'DISPONIBLE' : node.status === 'DOWN' ? 'NO DISPONIBLE' : 'DESCONOCIDO'}</span>
+          <span class="health-state" data-state="${stateClass(node.status)}" data-health-status>${availability[node.status] || availability.UNKNOWN}</span>
         </div>
       </div>`).join('')
     : '<div class="loading-row">No hay información de servicios.</div>';
@@ -89,21 +104,156 @@ function renderHealth(data) {
   document.querySelector('#databases-list').innerHTML = databases.length
     ? databases.map((database) => `
       <div class="database-card">
-        <span class="database-name">${escapeHTML(database.name)} · ${escapeHTML(database.role || 'UNKNOWN')}</span>
-        <span class="db-state" data-state="${stateClass(database.status)}">${database.status === 'UP' ? 'OK' : database.status === 'DOWN' ? 'CAÍDA' : '—'}</span>
+        <div><span class="database-name">${escapeHTML(database.engine || 'Base de datos')}</span>
+        <div class="health-node">${escapeHTML(database.composeService || database.name)}</div></div>
+        <span class="db-state" data-state="${stateClass(database.status)}">${escapeHTML(databaseRole(database) || availability[database.status] || availability.UNKNOWN)}</span>
       </div>`).join('')
     : '<div class="loading-row">No hay información de bases de datos.</div>';
 
   const events = data.failoverEvents || [];
-  const failoverSummary = document.querySelector('#failover-summary');
-  failoverSummary.classList.toggle('has-events', events.length > 0);
-  failoverSummary.innerHTML = events.length
-    ? '<ul>' + events.map(e => `<li>${escapeHTML(new Date(e.timestamp).toLocaleString('es-CL'))} · ${escapeHTML(e.node)} · ${escapeHTML(e.previous)} → ${escapeHTML(e.current)}</li>`).join('') + '</ul>'
-    : '<span class="summary-check">✓</span><span>Sin eventos de failover reportados por el entorno local.</span>';
+  document.querySelector('#failover-summary').innerHTML = events.length
+    ? events.map((event) => {
+      const change = event.kind === 'failover' || event.node.startsWith('Primario ');
+      const timestamp = new Date(event.timestamp);
+      return `<li>
+        <div><strong>${change ? 'Cambio de primario' : 'Cambio de estado'}</strong>
+          <time datetime="${escapeHTML(event.timestamp)}">${escapeHTML(Number.isNaN(timestamp.valueOf()) ? event.timestamp : eventTime.format(timestamp))}</time></div>
+        <div>${escapeHTML(event.node)} · ${escapeHTML(availability[event.previous] || event.previous)} → ${escapeHTML(availability[event.current] || event.current)}</div>
+      </li>`;
+    }).join('')
+    : '<li>Sin cambios observados.</li>';
 
   setOverallStatus(data.status || 'UNKNOWN');
-  document.querySelector('#health-updated').textContent = `Actualizado ${new Intl.DateTimeFormat('es-CL', { timeStyle: 'short' }).format(new Date())}`;
+  document.querySelector('#health-updated').textContent = data.sampledAt ? `Muestra ${eventTime.format(new Date(data.sampledAt))}` : '';
+}
 
+function databaseRole(node) {
+  if (!node?.role || node.role === 'UNKNOWN' || node.status === 'DOWN') return '';
+  return node.synchronous ? `${node.role} · síncrona` : node.role;
+}
+
+function containerState(node) {
+  if (node.state === 'running') {
+    return { starting: 'Iniciando', healthy: 'Saludable', unhealthy: 'No saludable' }[node.health] || 'En ejecución';
+  }
+  return {
+    absent: 'Sin contenedor', created: 'Creado', exited: 'Detenido', dead: 'Detenido',
+    restarting: 'Reiniciando', paused: 'Pausado', removing: 'Eliminándose',
+  }[node.state] || '—';
+}
+
+function renderResilience() {
+  const rows = dockerNodes ?? [...observedNodes.values()].map((node) => ({
+    service: node.composeService,
+    name: node.engine ? `${node.engine} · ${node.composeService}` : node.name,
+  }));
+  const markup = rows.map((node) => {
+    const observed = observedNodes.get(node.service);
+    const status = observed?.status || 'UNKNOWN';
+    const role = databaseRole(observed);
+    const action = { running: 'stop', restarting: 'stop', created: 'start', exited: 'start', dead: 'start' }[node.state];
+    const label = action === 'stop' ? 'Detener' : 'Levantar';
+    return `<tr>
+      <td class="primary-cell">${escapeHTML(node.name)}</td>
+      <td><span class="health-state" data-state="${stateClass(status)}">${availability[status] || availability.UNKNOWN}</span>
+        ${role ? `<div class="health-node">${escapeHTML(role)}</div>` : ''}</td>
+      <td>${containerState(node)}</td>
+      <td>${action ? `<button type="button" class="button ${action === 'stop' ? 'button-danger' : 'button-secondary'}"
+        data-service="${escapeHTML(node.service)}" data-action="${action}" aria-label="${label} ${escapeHTML(node.name)}"
+        ${runningAction ? 'disabled' : ''}>${label}</button>` : '—'}</td>
+    </tr>`;
+  }).join('') || '<tr><td class="empty-cell" colspan="4">Sin información de servicios.</td></tr>';
+  if (markup !== renderedRows) {
+    const focusedService = document.activeElement?.dataset?.service;
+    renderedRows = markup;
+    resilienceNodes.innerHTML = markup;
+    if (focusedService) {
+      [...resilienceNodes.querySelectorAll('button')].find((button) => (
+        button.dataset.service === focusedService && !button.disabled
+      ))?.focus();
+    }
+  }
+}
+
+async function refreshDocker() {
+  if (checkingDocker) return;
+  checkingDocker = true;
+  connectControls.disabled = true;
+  try {
+    const response = await fetch(CONTROLS, { signal: AbortSignal.timeout(10_000) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.mensaje);
+    if (!Array.isArray(data.nodos)) throw new Error('El controlador devolvió un estado inválido.');
+    dockerNodes = data.nodos;
+    if (resilienceMessage.classList.contains('connection-error')) {
+      resilienceMessage.textContent = '';
+      resilienceMessage.className = 'form-message';
+    }
+  } catch (error) {
+    dockerNodes = null;
+    resilienceMessage.textContent = error instanceof TypeError ? 'Controlador local sin conexión.' : error.message;
+    resilienceMessage.className = 'form-message error connection-error';
+  } finally {
+    document.querySelector('#resilience-setup').hidden = dockerNodes !== null;
+    connectControls.textContent = dockerNodes ? 'Actualizar Docker' : 'Conectar controles';
+    connectControls.disabled = false;
+    checkingDocker = false;
+    renderResilience();
+  }
+}
+
+connectControls.addEventListener('click', refreshDocker);
+resilienceNodes.addEventListener('click', async (event) => {
+  const button = event.target.closest('button[data-service]');
+  if (!button || runningAction || !dockerNodes) return;
+  const { service, action } = button.dataset;
+  const restoreFocus = document.activeElement === button;
+  runningAction = true;
+  resilienceMessage.className = 'form-message';
+  resilienceMessage.textContent = action === 'stop' ? `Deteniendo ${service}…` : `Levantando ${service}…`;
+  renderResilience();
+  try {
+    const response = await fetch(`${CONTROLS}/${encodeURIComponent(service)}/${action}`, {
+      method: 'POST',
+      headers: { 'X-Medly-Local': '1' },
+      signal: AbortSignal.timeout(40_000),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.mensaje);
+    resilienceMessage.textContent = data.mensaje;
+    resilienceMessage.className = 'form-message success';
+  } catch (error) {
+    resilienceMessage.textContent = error instanceof TypeError ? 'Se perdió la conexión con el controlador.' : error.message;
+    resilienceMessage.className = 'form-message error';
+  } finally {
+    await Promise.all([refreshDocker(), refreshHealth()]);
+    runningAction = false;
+    renderResilience();
+    if (restoreFocus && (!document.activeElement || document.activeElement === document.body)) {
+      [...resilienceNodes.querySelectorAll('button')].find((next) => next.dataset.service === service)?.focus();
+    }
+  }
+});
+
+function refreshHealth() {
+  if (!healthRequest) {
+    healthRequest = apiRequest('/dashboard/health', { signal: AbortSignal.timeout(5000) })
+      .then(({ body }) => renderHealth({ ...body.data, status: body.status }))
+      .catch(() => {
+        observedNodes = new Map();
+        renderResilience();
+        setOverallStatus('UNKNOWN');
+        document.querySelector('#metric-services').textContent = '—';
+        document.querySelector('#metric-failovers').textContent = '—';
+        document.querySelector('#failover-summary').innerHTML = '<li>Historial sin conexión.</li>';
+        document.querySelector('#circuitos').textContent = '';
+        document.querySelector('#health-updated').textContent = 'Monitor sin conexión';
+        document.querySelector('#nodes-list').innerHTML = '<div class="loading-row">No se pudo consultar el estado de los servicios.</div>';
+        document.querySelector('#databases-list').innerHTML = '<div class="loading-row">No se pudo consultar el estado de las bases de datos.</div>';
+      })
+      .finally(() => { healthRequest = null; });
+  }
+  return healthRequest;
 }
 
 function statusPill(status) {
@@ -211,24 +361,11 @@ function renderLoadError(target, columns, message) {
 async function refreshData() {
   refreshButton.classList.add('is-spinning');
   try {
-    const [healthResult, appointmentsResult, auditResult] = await Promise.allSettled([
-      apiRequest('/dashboard/health'),
+    const [appointmentsResult, auditResult] = await Promise.allSettled([
       apiRequest('/citas'),
       apiRequest(auditRequestPath()),
+      refreshHealth(),
     ]);
-
-    if (healthResult.status === 'fulfilled') {
-      const healthResponse = healthResult.value.body;
-      renderHealth({ ...(healthResponse.data || {}), status: healthResponse.status });
-    } else {
-      setOverallStatus('DOWN');
-      document.querySelector('#metric-services').textContent = '—';
-      document.querySelector('#metric-failovers').textContent = '—';
-      document.querySelector('#failover-summary').textContent = 'Historial sin conexión';
-      document.querySelector('#circuitos').textContent = '';
-      document.querySelector('#nodes-list').innerHTML = '<div class="loading-row">No se pudo consultar el estado de los servicios.</div>';
-      document.querySelector('#databases-list').innerHTML = '<div class="loading-row">No se pudo consultar el estado de las bases de datos.</div>';
-    }
 
     const events = auditResult.status === 'fulfilled' ? apiArray(auditResult.value.body) : [];
     const nodeByAppointment = buildNodeMap(events);
@@ -506,3 +643,8 @@ document.querySelector('#appointment-date').value = initialAppointmentDate.toISO
 syncAuditFilterFields();
 refreshData();
 setInterval(refreshData, 12_000);
+setInterval(() => {
+  if (!dockerNodes) return;
+  if (!runningAction) refreshDocker();
+  refreshHealth();
+}, 3000);

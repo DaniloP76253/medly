@@ -27,7 +27,8 @@ los mismos servicios internos, por lo que una petición puede ser atendida por
 cualquiera de ellos sin depender de información almacenada localmente.
 
 El Módulo B conserva la lógica de negocio y utiliza PostgreSQL para almacenar
-las citas médicas. La tabla de citas se divide mediante particionamiento hash.
+las citas médicas. La tabla de citas se divide mediante particionamiento hash y
+se replica entre los dos nodos PostgreSQL.
 El Módulo C registra los eventos de auditoría en un Replica Set de MongoDB de
 tres miembros, compuesto por un nodo primario y dos secundarios.
 
@@ -45,10 +46,10 @@ Los componentes de la solución son los siguientes:
 | HAProxy | HAProxy | Punto de entrada, balanceo y detección de gateways caídos. |
 | Módulo A | Node.js y Express | Validación, enrutamiento y coordinación de las solicitudes. |
 | Módulo B | Python y FastAPI | Reglas de negocio y gestión de citas médicas. |
-| PostgreSQL | PostgreSQL 16 | Persistencia transaccional y particionamiento de citas. |
+| PostgreSQL | PostgreSQL 16, Patroni y etcd | Persistencia, particionamiento y promoción automática del secundario. |
 | Módulo C | Java y Spring Boot | Registro y consulta de eventos de auditoría. |
 | MongoDB | Replica Set de tres nodos | Persistencia replicada de la auditoría. |
-| Docker Compose | Docker | Ejecución y red interna de los contenedores. |
+| Docker Compose | Docker | Ejecución en redes separadas de frontend, servicios, PostgreSQL y MongoDB. |
 
 HAProxy será el único servicio de la API publicado para los clientes. Los
 gateways y los demás componentes se comunicarán por nombres de servicio dentro
@@ -123,6 +124,14 @@ Este mecanismo mantiene disponibles las solicitudes nuevas, pero no garantiza
 que una petición que estaba siendo procesada en el instante exacto de la caída
 finalice correctamente. El cliente podría recibir un error transitorio y deberá
 reintentar la operación cuando corresponda.
+
+#### Replicación de PostgreSQL
+
+Patroni coordina un primario y un secundario mediante etcd. Si el primario cae
+con la réplica síncrona operativa, Patroni promueve al secundario y el proxy
+`pg-router:5432` redirige las nuevas conexiones al nodo promovido. Las dos
+instancias de B usan ese endpoint durante la recuperación. La conmutación puede
+interrumpir las transacciones que estaban en curso.
 
 #### Replicación de MongoDB
 
@@ -229,12 +238,8 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Si existe un volumen de PostgreSQL es necesario un reinicio limpio
-
-```sh
-docker compose down -v
-docker compose up --build -d
-```
+El volumen `pgdata` se reutiliza al actualizar el stack. Para escenarios que
+requieran datos nuevos, prepara un entorno de prueba separado.
 
 Se propone el siguiente perfil común de carga. Puede reducirse si el equipo no
 dispone de recursos suficientes, pero debe mantenerse idéntico en todos los
@@ -369,7 +374,7 @@ PostgreSQL. Esta es una verificación funcional, no una prueba de failover.
 Después de generar suficientes citas, ejecutar:
 
 ```sh
-docker compose exec db-relacional psql -U postgres -d citas_db -c \
+docker compose run --rm --no-deps db-init psql -d citas_db -c \
   "SELECT tableoid::regclass AS particion, COUNT(*) AS filas FROM citas GROUP BY tableoid ORDER BY particion;"
 ```
 
