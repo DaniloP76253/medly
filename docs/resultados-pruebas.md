@@ -21,6 +21,8 @@ Después de borrar los volúmenes del proyecto y reconstruir el Compose el
   `db-replica` y la API siguió disponible; `db-relacional` volvió como réplica.
 - Al detener el primario MongoDB `mongo-1`, `mongo-2` fue elegido primario, la
   API de auditoría respondió HTTP 200 y `mongo-1` volvió como secundario.
+- El monitor persistió y expuso en el dashboard las transiciones observadas
+  del primario PostgreSQL, el primario MongoDB y la disponibilidad de `gateway-a1`.
 
 Estas son comprobaciones funcionales, no mediciones de RTO, latencia o tasa de
 errores. La matriz conserva esas métricas como pendientes.
