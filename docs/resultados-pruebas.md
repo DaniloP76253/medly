@@ -2,8 +2,28 @@
 
 ## Estado de la ejecución
 
-**No se obtuvieron métricas en esta sesión.** No se deben presentar los campos
-pendientes como resultados ni como evidencia de que se cumplieron los objetivos.
+**No se obtuvieron métricas de carga en esta sesión.** No se deben presentar
+campos pendientes como resultados ni como evidencia de objetivos de rendimiento.
+
+## Comprobaciones funcionales ejecutadas
+
+Después de borrar los volúmenes del proyecto y reconstruir el Compose el
+2026-12-07:
+
+- Todos los servicios de aplicación y bases de datos llegaron a `healthy`;
+  frontend y API respondieron HTTP 200 y el dashboard reportó `UP`.
+- El flujo CRUD respondió HTTP 201/200/200. La cita creada y su evento de
+  auditoría se verificaron en PostgreSQL y MongoDB antes de actualizarla y
+  eliminarla.
+- Al detener `gateway-a1`, `modulo-b` y `modulo-c` por separado, las solicitudes
+  continuaron por `gateway-a2`, `modulo-b2` y `modulo-c2`, respectivamente.
+- Al detener el primario PostgreSQL, `pg-router:5432` alcanzó la promoción de
+  `db-replica` y la API siguió disponible; `db-relacional` volvió como réplica.
+- Al detener el primario MongoDB `mongo-1`, `mongo-2` fue elegido primario, la
+  API de auditoría respondió HTTP 200 y `mongo-1` volvió como secundario.
+
+Estas son comprobaciones funcionales, no mediciones de RTO, latencia o tasa de
+errores. La matriz conserva esas métricas como pendientes.
 
 Pendientes para ejecutar una campaña reproducible:
 
@@ -12,8 +32,7 @@ Pendientes para ejecutar una campaña reproducible:
 - El Compose actual no define un proxy Toxiproxy ni una partición de red.
 - El Compose define dos instancias de B y C, un primario y una réplica
   PostgreSQL gestionados por Patroni con un etcd, y un Replica Set MongoDB de
-  tres miembros. La configuración de failover está presente, pero sus métricas
-  no se han medido.
+  tres miembros. Los failovers funcionales se probaron; faltan métricas.
 - No hay resultados medidos de TPS, latencias p95/p99, errores HTTP 5xx, RTO,
   RPO, CPU/RAM ni integridad bajo carga.
 
@@ -40,9 +59,9 @@ mediciones.
 | Escenario | Estado | Motivo / requisito para ejecutarlo |
 |---|---|---|
 | 0: Línea Base | Pendiente de automatizar y ejecutar | Usar k6 contra `http://localhost:8081` y guardar TPS, latencias, HTTP 5xx y `docker stats`. |
-| 1a–1c: Caída de aplicación | Se puede inyectar desde el dashboard; falta automatizar | Detener individualmente gateway, B y C y verificar que el balanceador conserve servicio mediante la réplica. |
-| 2a: PostgreSQL | Failover configurado; pendiente de ejecutar | Consultar Patroni en `db-relacional` y `db-replica`, detener el primario actual y verificar promoción, endpoint `pg-router:5432` y persistencia. |
-| 2b: MongoDB | Failover configurado; pendiente de ejecutar | Consultar `rs.status()` en `mongo-1`, detener el primario y verificar la elección y las auditorías persistidas por el Replica Set. |
+| 1a–1c: Caída de aplicación | Prueba manual pasada; falta automatizar | Los tres servicios se detuvieron individualmente y el tráfico pasó a la réplica; convertirlo en prueba repetible y medir RTO/HTTP 5xx. |
+| 2a: PostgreSQL | Failover manual pasado; faltan métricas | Se promovió `db-replica`, `pg-router:5432` siguió atendiendo y el primario anterior volvió como réplica. |
+| 2b: MongoDB | Failover manual pasado; faltan métricas | Se promovió `mongo-2`, la API de auditoría siguió disponible y `mongo-1` volvió como secundario. |
 | 3: Red | No soportado tal cual | Añadir/configurar Toxiproxy y enrutar por él los enlaces que se quieran degradar o particionar. |
 | 4–5: Escrituras y escalamiento | Pendiente de automatizar | Añadir escenarios k6 de sobrecarga y rampa progresiva; registrar integridad, percentiles y recursos del host. |
 
