@@ -7,4 +7,3 @@ until mongosh --quiet --host mongo-1:27017 --eval "quit(db.adminCommand('ping').
 done
 
 mongosh --quiet --host mongo-1:27017 /scripts/init/00-init-replica-set.js
-

@@ -36,4 +36,3 @@ if (!primaryReady) {
 
 load('/scripts/init/01-init-audit.js');
 print('Replica Set rs0 inicializado y base medly_audit preparada.');
-
