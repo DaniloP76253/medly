@@ -37,7 +37,7 @@ services:
 
   db-relacional: &postgres
     build: ./modulo-b/database/ha
-    image: medly-postgres
+    image: medly-postgres-relacional
     container_name: medly-db-relacional
     restart: unless-stopped
     environment:
@@ -58,6 +58,7 @@ services:
 
   db-replica:
     <<: *postgres
+    image: medly-postgres-replica
     container_name: medly-db-replica
     environment:
       PATRONI_NAME: db-replica
