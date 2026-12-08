@@ -1,0 +1,68 @@
+@startuml
+!pragma layout smetana
+left to right direction
+title Medly — Topología desplegada (Unidad 3)
+
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam ArrowColor #315475
+skinparam packageBorderColor #8AA8C2
+skinparam componentBorderColor #5E82A2
+skinparam componentBackgroundColor #FFFFFF
+skinparam databaseBorderColor #5E82A2
+skinparam databaseBackgroundColor #FFFFFF
+
+actor "Cliente / Navegador" as Cliente
+
+node "Host único · Docker Compose" as Host #F8FAFC {
+
+  package "Red frontend" #EEF5FC {
+    component "Nginx :8080\nSPA (HTML/CSS/JS)\nPuerto :3000" as Nginx
+  }
+
+  package "Red servicios (interna)" #EEF5FC {
+    component "HAProxy\n:8080 (A) · :5000 (B) · :6001 (C)\nRound robin + health checks" as HAProxy #E2EEF9
+    component "Módulo A · Gateway\nNode.js (A1, A2)\nRetries + Circuit Breaker" as A
+    component "Módulo B · Dominio\nFastAPI (B1, B2)" as B
+    component "Módulo C · Auditoría\nSpring Boot (C1, C2)" as C
+    component "Monitor :8090\nSalud y failover" as Monitor #EDF4FC
+  }
+
+  package "Red postgresql (interna)" #E9F5F2 {
+    component "pg-router :5432\nHAProxy TCP → primario" as RouterPG
+    database "PostgreSQL (x2)\nPrimario + Réplica\nPatroni :8008 · 4 particiones" as PG
+    component "etcd :2379\nConsenso Patroni" as Etcd
+  }
+
+  package "Red mongodb (interna)" #E9F5F2 {
+    database "MongoDB rs0 (x3)\nmongo-1, mongo-2, mongo-3\nReplica Set · w=majority" as Mongo
+  }
+}
+
+Cliente --> Nginx : :3000 (Web)
+Cliente --> HAProxy : :8081 (API directa)
+Nginx --> HAProxy : /api/*
+
+HAProxy --> A
+A --> HAProxy : citas / auditoría
+HAProxy --> B
+HAProxy --> C
+
+B --> RouterPG : SQL
+RouterPG --> PG : primario activo
+PG ..> Etcd : líder / failover
+
+C --> Mongo : :27017
+
+Monitor ..> HAProxy : /stats
+Monitor ..> PG : Patroni :8008
+Monitor ..> C : topología rs0
+
+legend bottom
+  Línea continua: tráfico de aplicación y datos | Línea punteada: monitoreo, salud y consenso.
+  Contenedores de inicialización (db-init, mongo-init) y controlador local (monitor/control.py) omitidos por claridad.
+endlegend
+@enduml

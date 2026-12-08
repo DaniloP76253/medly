@@ -1,0 +1,3 @@
+﻿motor;primario_anterior;nuevo_primario;orden_de_falla_s;deteccion_s;nuevo_primario_observado_s;rto_observado_s;fecha_cambio_primario_utc
+PostgreSQL;db-replica;db-relacional;0,00;1,68;26,23;32,37;2026-12-08T17:01:38.294758+00:00
+MongoDB;mongo-1;mongo-2;0,00;3,53;1,82;1,13;2026-12-08T16:57:39.386402+00:00

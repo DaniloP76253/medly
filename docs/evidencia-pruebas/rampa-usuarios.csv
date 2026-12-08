@@ -1,0 +1,5 @@
+﻿usuarios_concurrentes;duracion_s;solicitudes;solicitudes_por_s;altas_http_201;altas_por_s_tps;latencia_p95_ms;latencia_p99_ms;http_5xx_total;http_5xx_pct
+10;15,01;997;66,41;200;13,32;78,52;139,95;0;0,00
+30;15,08;2493;165,31;498;33,02;321,00;422,39;0;0,00
+60;15,48;2586;167,09;525;33,92;1012,17;1702,74;0;0,00
+100;15,60;2583;165,58;521;33,40;1966,98;2477,78;3;0,12

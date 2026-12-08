@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Medly · Presentación final de la Unidad 3</title>
+  <style>
+    :root {
+      --navy: #0f172a;
+      --paper: #f8fafc;
+      --slate: #475569;
+      --muted: #94a3b8;
+      --line: #dbe4ef;
+      --blue: #2563eb;
+      --cyan: #38bdf8;
+      --green: #15803d;
+      --heading: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+      --body: Inter, "Segoe UI", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #080e1c; color: var(--navy); font: 17px/1.45 var(--body); }
+    .viewport { min-height: calc(100dvh - 52px); display: grid; place-items: center; }
+    .deck { width: 960px; max-width: 100%; margin: auto; }
+    .ready .viewport { height: calc(100dvh - 52px); display: flex; justify-content: center; align-items: center; overflow: hidden; }
+    .ready .deck { flex: 0 0 960px; max-width: none; margin: 0; transform: scale(var(--scale, 1)); }
+    .slide { min-height: 540px; background: var(--paper); padding: 56px 60px; }
+    .ready .slide { height: 540px; }
+    .dark { background: var(--navy); color: var(--paper); }
+    .cover { display: grid; align-content: center; justify-items: start; }
+    .cover h1 { font-size: 80px; line-height: 1; letter-spacing: -.04em; margin: 10px 0 8px; }
+    .cover .subtitle { color: #e2e8f0; font: 27px var(--heading); margin: 0 0 10px; }
+    .cover .topic { color: var(--muted); font-size: 18px; margin: 0; }
+    .rule { width: 74px; height: 3px; margin: 35px 0 28px; background: var(--cyan); }
+    .credits { display: flex; gap: 60px; margin: 0; }
+    .credits dt { color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .07em; text-transform: uppercase; margin-bottom: 7px; }
+    .credits dd { margin: 0; font-size: 15px; }
+    h1, h2, h3 { font-family: var(--heading); line-height: 1.1; margin: 0; }
+    h2 { font-size: 40px; letter-spacing: -.035em; margin: 5px 0 26px; }
+    h3 { font-size: 21px; letter-spacing: -.025em; }
+    p { margin: 0 0 12px; }
+    .eyebrow { font: 750 13px var(--heading); color: var(--blue); letter-spacing: .08em; text-transform: uppercase; margin: 0; }
+    .dark .eyebrow { color: var(--cyan); }
+    .lead { color: var(--slate); font-size: 18px; margin-bottom: 22px; }
+    .grid { display: grid; gap: 20px; align-items: stretch; }
+    .two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr); align-items: center; gap: 32px; }
+    .card { background: white; border: 1px solid var(--line); padding: 21px; border-radius: 9px; }
+    .card p { color: var(--slate); margin: 8px 0 0; }
+    .card .tech { color: var(--blue); font-size: 14px; font-weight: 650; }
+    .center { text-align: center; }
+    .details { padding: 0; list-style: none; margin: 0; }
+    .details li { position: relative; padding-left: 20px; margin-bottom: 14px; color: var(--slate); }
+    .details li:last-child { margin-bottom: 0; }
+    .details li::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--blue); position: absolute; left: 0; top: .55em; }
+    .details strong { display: block; margin-bottom: 2px; color: var(--navy); }
+    .note { font-size: 14px; color: var(--slate); margin: 17px 0 0; }
+    .placeholder { min-height: 245px; margin: 0; border: 2px dashed #9eb6d5; border-radius: 9px; background: #f1f6fc; display: grid; place-items: center; text-align: center; padding: 16px; color: var(--slate); }
+    .placeholder strong { display: block; margin-bottom: 5px; color: #234e8f; font: 700 19px var(--heading); }
+    .placeholder span { display: block; font-size: 14px; }
+    .placeholder img { display: block; width: 100%; max-height: 275px; object-fit: contain; }
+    .flow { background: var(--navy); color: #e2e8f0; border-radius: 9px; padding: 20px 24px; margin: 0 0 20px; display: grid; gap: 9px; font: 16px/1.4 var(--body); }
+    .flow strong, .flow .arrow { color: #7dd3fc; }
+    .branch { padding-left: 34px; }
+    .networks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0; }
+    .networks > div { border-left: 2px solid #bfd2ed; padding-left: 11px; }
+    .networks dt { font-size: 15px; font-weight: 700; }
+    .networks dd { margin: 5px 0 0; color: var(--slate); font-size: 14px; }
+    code, pre { font-family: "Cascadia Mono", Consolas, monospace; }
+    code { font-size: .89em; overflow-wrap: anywhere; }
+    pre { display: block; background: var(--navy); color: #7dd3fc; border-radius: 8px; padding: 16px 20px; margin: 0; font-size: 16px; line-height: 1.55; white-space: pre-wrap; }
+    pre code { font-size: inherit; }
+    .sequence { margin: 0; padding-left: 27px; }
+    .sequence li { margin: 0 0 13px; padding-left: 5px; }
+    .sequence li:last-child { margin-bottom: 0; }
+    .sequence li::marker { color: var(--blue); font-weight: 750; }
+    .methods { display: grid; gap: 8px; margin: 0 0 18px; }
+    .methods > div { display: grid; grid-template-columns: 76px 280px 1fr; align-items: baseline; background: white; border: 1px solid var(--line); border-radius: 6px; padding: 10px 15px; }
+    .methods dt { color: var(--blue); font-weight: 800; font-size: 14px; }
+    .methods .post { color: var(--green); }
+    .methods .delete { color: #b91c1c; }
+    .methods dd { display: grid; grid-template-columns: 280px 1fr; grid-column: span 2; margin: 0; color: var(--slate); font-size: 15px; }
+    .methods code { color: var(--navy); }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 15px; background: white; }
+    th, td { padding: 10px 12px; border: 1px solid var(--line); vertical-align: top; }
+    thead th { background: #eaf1fa; color: var(--navy); }
+    tbody th { font-weight: 700; }
+    td { color: var(--slate); }
+    .scenarios { font-size: 14px; line-height: 1.3; }
+    .scenarios th, .scenarios td { padding: 8px 10px; }
+    .scenarios thead th:first-child { width: 27%; }
+    .scenarios thead th:last-child { width: 27%; }
+    .measurement-slide { padding-top: 44px; }
+    .measurement-slide h2 { margin-bottom: 19px; }
+    .measurement-slide .note { margin-top: 10px; font-size: 13px; }
+    .matrix { font-size: 13px; line-height: 1.2; }
+    .matrix th, .matrix td { padding: 6px 8px; }
+    .matrix td { text-align: center; }
+    .compact .card { padding: 17px; }
+    .compact .card p { font-size: 15px; }
+    .demo { display: grid; align-content: center; }
+    .demo h2 { font-size: 55px; margin-bottom: 28px; }
+    .demo ol { margin: 0; padding-left: 26px; color: #e2e8f0; }
+    .demo li { padding-left: 6px; margin-bottom: 13px; }
+    .demo li::marker { color: var(--cyan); font-weight: 750; }
+    .demo .note { color: #cbd5e1; }
+    .controls { height: 52px; display: none; justify-content: center; align-items: center; gap: 9px; padding-inline: 6px; background: #080e1c; color: #e2e8f0; }
+    .ready .controls { display: flex; }
+    .controls button { background: #172238; border: 1px solid #344460; border-radius: 6px; color: inherit; font: 600 13px var(--body); padding: 6px 10px; cursor: pointer; }
+    .controls button:disabled { opacity: .5; cursor: default; }
+    .controls button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+    .position { min-width: 58px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+    [hidden] { display: none !important; }
+    @media print {
+      @page { size: 10in 5.625in; margin: 0; }
+      html, body { background: white; width: auto; height: auto; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+      .viewport, .ready .viewport { display: block; overflow: visible; height: auto; min-height: 0; }
+      .deck, .ready .deck { margin: 0; width: 960px; max-width: none; transform: none; }
+      .slide, .ready .slide { width: 960px; height: 540px; min-height: 0; break-inside: avoid; break-after: page; }
+      .slide[hidden] { display: block !important; }
+      .cover[hidden], .demo[hidden] { display: grid !important; }
+      .slide:last-child { break-after: auto; }
+      .controls, .ready .controls { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="viewport">
+    <div class="deck" id="presentacion" aria-label="Presentación final de Medly">
+      <section class="slide dark cover" aria-labelledby="titulo-1">
+        <p class="eyebrow">Universidad de Talca · Sistemas Operativos y Distribuidos</p>
+        <h1 id="titulo-1">MEDLY</h1>
+        <p class="subtitle">Gestión de Consultas Médicas</p>
+        <p class="topic">Unidad 3 · Alta disponibilidad, tolerancia a fallos y escalabilidad</p>
+        <div class="rule" aria-hidden="true"></div>
+        <dl class="credits">
+          <div><dt>Integrantes</dt><dd>Martin Droguett</dd><dd>Alan Munoz</dd><dd>Danilo Ponce</dd></div>
+          <div><dt>Profesor</dt><dd>Rodrigo Paves</dd></div>
+        </dl>
+      </section>
+
+      <section class="slide" aria-labelledby="titulo-2">
+        <p class="eyebrow">Contexto del proyecto</p>
+        <h2 id="titulo-2">De la interoperabilidad a la resiliencia</h2>
+        <div class="grid split">
+          <ul class="details">
+            <li><strong>Operación clínica</strong>Crear, consultar, actualizar y eliminar citas según las reglas del dominio.</li>
+            <li><strong>Persistencia separada</strong>PostgreSQL conserva las citas y MongoDB registra los eventos de auditoría.</li>
+            <li><strong>Evolución en la Unidad 3</strong>Réplicas, balanceo, conmutación automática y un panel para operar y observar el sistema.</li>
+          </ul>
+          <figure class="placeholder"><figcaption><strong>Imagen pendiente</strong><span>Comparación de la topología de la Unidad 2 con la Unidad 3</span></figcaption></figure>
+        </div>
+      </section>
+
+      <section class="slide" aria-labelledby="titulo-3">
+        <p class="eyebrow">Componentes</p>
+        <h2 id="titulo-3">Arquitectura políglota</h2>
+        <p class="lead">Dos instancias de cada módulo atienden peticiones. Las citas y los eventos viven en sus bases de datos para que las réplicas sean intercambiables.</p>
+        <div class="grid three">
+          <article class="card"><h3>Módulo A · Gateway</h3><p class="tech">Node.js + Express · A1 y A2</p><p>Valida solicitudes, dirige el tráfico a dominio o auditoría y coordina el registro de eventos.</p></article>
+          <article class="card"><h3>Módulo B · Dominio</h3><p class="tech">Python + FastAPI · B1 y B2</p><p>Aplica las reglas de las citas y ejecuta las transacciones en PostgreSQL.</p></article>
+          <article class="card"><h3>Módulo C · Auditoría</h3><p class="tech">Java + Spring Boot · C1 y C2</p><p>Registra y consulta eventos en MongoDB. Expone la salud y la topología del Replica Set.</p></article>
+        </div>
+        <p class="note">La SPA usa HTML, CSS y JavaScript. Nginx sirve la interfaz y envía las llamadas de la API a HAProxy.</p>
+      </section>
+
+      <section class="slide" aria-labelledby="titulo-4">
+        <p class="eyebrow">Infraestructura</p>
+        <h2 id="titulo-4">Topología y aislamiento</h2>
+        <div class="flow" aria-label="Ruta de las peticiones y conexiones a las bases de datos">
+          <div>Navegador <span class="arrow">→</span> Nginx <span class="arrow">→</span> <strong>HAProxy</strong> <span class="arrow">→</span> A1 / A2</div>
+          <div class="branch">A1 / A2 <span class="arrow">→</span> HAProxy <span class="arrow">→</span> B1 / B2 <span class="arrow">→</span> <strong>pg-router</strong> <span class="arrow">→</span> PostgreSQL + Patroni / etcd</div>
+          <div class="branch">A1 / A2 <span class="arrow">→</span> HAProxy <span class="arrow">→</span> C1 / C2 <span class="arrow">→</span> <strong>MongoDB rs0</strong></div>
+        </div>
+        <dl class="networks">
+          <div><dt>frontend</dt><dd>Nginx y HAProxy.</dd></div>
+          <div><dt>servicios</dt><dd>HAProxy, A, B, C y monitor.</dd></div>
+          <div><dt>postgresql</dt><dd>B, monitor, router, Patroni, etcd e inicializador SQL.</dd></div>
+          <div><dt>mongodb</dt><dd>C, los tres miembros de <code>rs0</code> y el inicializador.</dd></div>
+        </dl>
+        <p class="note">Las redes de servicios y datos son internas. Compose publica la web en <code>localhost:3000</code> y la API en <code>localhost:8081</code> por defecto.</p>
+      </section>
+
+      <section class="slide" aria-labelledby="titulo-5">
+        <p class="eyebrow">Alta disponibilidad de aplicaciones</p>
+        <h2 id="titulo-5">Balanceo y manejo de fallas</h2>
+        <div class="grid three compact">
+          <article class="card"><h3>Round robin</h3><p>HAProxy alterna las peticiones entre las réplicas sanas de cada módulo, que tienen la misma función.</p></article>
+          <article class="card"><h3>Health checks activos</h3><p>Consulta <code>/health</code> en A y B y <code>/api/auditoria/health</code> en C. Retira y reincorpora nodos según su respuesta.</p></article>
+          <article class="card"><h3>Resiliencia en A</h3><p>Timeouts, plazo total y circuit breaker por servicio. Las llamadas aptas para reintento usan espera exponencial.</p></article>
+        </div>
+        <div class="card" style="margin-top: 20px">
+          <h3>Reintentos de creación e idempotencia</h3>
+          <p>El gateway conserva <code>Idempotency-Key</code> al reintentar una creación. B guarda la clave junto con la operación en PostgreSQL para evitar duplicados entre réplicas.</p>
+        </div>
+      </section>
+
+      <section class="slide" aria-labelledby="titulo-6">
+        <p class="eyebrow">Failover de persistencia</p>
+        <h2 id="titulo-6">PostgreSQL y MongoDB</h2>
+        <div class="grid two">
+          <article class="card">
+            <h3>PostgreSQL · Primario y réplica</h3>
+            <p class="tech">Patroni + etcd + HAProxy TCP</p>
+            <p>Patroni coordina la promoción con etcd. HAProxy comprueba <code>/primary</code> y enruta las conexiones nuevas por <code>pg-router:5432</code>.</p>
+            <p>La replicación es síncrona con ambos nodos disponibles. El modo no estricto permite al primario seguir escribiendo sin réplica síncrona.</p>
+          </article>
+          <article class="card">
+            <h3>MongoDB · Replica Set</h3>
+            <p class="tech">rs0 · Tres miembros · Mayoría de dos</p>
+            <p>El Replica Set elige un nuevo primario si conserva mayoría. El driver de C descubre la topología desde los tres nodos configurados.</p>
+            <p>Las escrituras usan <code>w=majority</code> y el driver puede reintentar las que admite <code>retryWrites</code>.</p>
+          </article>
+        </div>
+        <p class="note">B y C conservan su configuración durante la elección. Las peticiones en curso pueden fallar durante la transición.</p>
+      </section>
+
+      <section class="slide" aria-labelledby="titulo-7">
+        <p class="eyebrow">Escalabilidad de datos</p>
+        <h2 id="titulo-7">Particionamiento y sharding</h2>
+        <div class="grid two">
+          <article class="card">
+            <h3>PostgreSQL</h3>
+            <p class="tech">Implementado · 4 particiones</p>
+            <p><code>PARTITION BY HASH (cita_id)</code> distribuye las citas entre <code>citas_p0</code> y <code>citas_p3</code> dentro del mismo PostgreSQL. La clave permite ubicar una cita en su partición.</p>
+            <p>Compose inicializa el esquema y cada nodo de base de datos tiene su propio volumen.</p>
+          </article>
+          <article class="card">
+            <h3>MongoDB</h3>
+            <p class="tech">Replica Set activo · Sharding propuesto</p>
+            <p>El Replica Set mantiene copias de auditoría para disponibilidad. El enunciado también pide distribuir datos entre nodos.</p>
+            <p>La propuesta para <code>eventos_auditoria</code> usa <code>{ citaId: "hashed" }</code> para distribuir escrituras y agrupar los eventos por cita.</p>
+          </article>
+        </div>
+        <p class="note">El sharding físico de MongoDB queda pendiente en el despliegue actual.</p>
+      </section>
+
+      <section class="slide" aria-labelledby="titulo-8">
+        <p class="eyebrow">Interfaz gráfica</p>
+        <h2 id="titulo-8">Operar citas y consultar auditoría</h2>
+        <div class="grid split">
+          <ul class="details">
+            <li><strong>Transacciones</strong>Crear una cita, enviar ráfagas de 2 a 20 altas, consultar citas, cambiar su estado o eliminarlas.</li>
+            <li><strong>Auditoría</strong>Filtrar eventos por cita, tipo de operación o rango de fechas.</li>
+            <li><strong>Trazabilidad por instancia</strong>La interfaz muestra los identificadores de los nodos que atendieron las peticiones y el estado de la auditoría.</li>
+          </ul>
+          <figure class="placeholder"><figcaption><strong>Captura pendiente</strong><span>Formulario, tabla de citas y nodos que atendieron la ráfaga</span></figcaption></figure>
+        </div>
+      </section>
+
+      <section class="slide" aria-labelledby="titulo-9">
+        <p class="eyebrow">Observabilidad y operación</p>
+        <h2 id="titulo-9">Salud, roles e historial</h2>
+        <div class="grid split">
+          <ul class="details">
+            <li><strong>Estado de los servicios</strong>El monitor combina estadísticas de HAProxy, estado de Patroni y topología de MongoDB.</li>
+            <li><strong>Conmutación observable</strong>El panel se actualiza por sondeo. El monitor persiste cambios de disponibilidad y de primario.</li>
+            <li><strong>Inyección manual de fallas</strong>El controlador local permite detener y levantar réplicas desde la interfaz de resiliencia.</li>
+          </ul>
+          <figure class="placeholder"><figcaption><strong>Captura pendiente</strong><span>Panel de salud con roles, nodos disponibles e historial de failover</span></figcaption></figure>
+        </div>
+      </section>
+
+      <section class="slide" aria-labelledby="titulo-10">
+        <p class="eyebrow">Comunicación REST</p>
+        <h2 id="titulo-10">Una operación de extremo a extremo</h2>
+        <dl class="methods">
+          <div><dt class="post">POST</dt><dd><code>/api/citas</code><span>Crear una cita con clave de idempotencia.</span></dd></div>
+          <div><dt>GET</dt><dd><code>/api/citas</code><span>Consultar las citas recientes.</span></dd></div>
+          <div><dt>PATCH</dt><dd><code>/api/citas/{id}/estado</code><span>Cambiar el estado de una cita.</span></dd></div>
+          <div><dt class="delete">DELETE</dt><dd><code>/api/citas/{id}</code><span>Eliminar según las reglas del dominio.</span></dd></div>
+        </dl>
+        <div class="flow">
+          <div><strong>Flujo de escritura</strong> · A valida <span class="arrow">→</span> B confirma en PostgreSQL <span class="arrow">→</span> A notifica a C <span class="arrow">→</span> C registra en MongoDB.</div>
+          <div>Si la cita se guarda y falla la auditoría, A responde con <code>X-Audit-Status: unconfirmed</code>.</div>
+        </div>
+      </section>
+
+      <section class="slide" aria-labelledby="titulo-11">
+        <p class="eyebrow">Despliegue y reproducibilidad</p>
+        <h2 id="titulo-11">Levantar y verificar la topología</h2>
+        <div class="grid two">
+          <div>
+            <pre><code>docker compose up --build -d
+docker compose ps
+bash test-containers.sh</code></pre>
+            <p class="note">Abrir <code>http://localhost:3000</code>. Para operar los nodos desde el panel, ejecutar <code>python3 monitor/control.py</code> en el entorno Linux del proyecto y pulsar <strong>Conectar controles</strong>.</p>
+          </div>
+          <ol class="sequence">
+            <li>Confirmar que los servicios estén saludables y que cada base tenga primario.</li>
+            <li>Crear, modificar y eliminar una cita. Verificar la persistencia y el evento de auditoría.</li>
+            <li>Detener un nodo por vez, comprobar la respuesta del sistema y reincorporarlo antes de continuar.</li>
+          </ol>
+        </div>
+        <p class="note">Compose reúne servicios, redes y volúmenes. El despliegue de demostración concentra todos los contenedores en un host, con instancias únicas de Nginx, HAProxy, <code>pg-router</code> y etcd.</p>
+      </section>
+
+      <section class="slide" aria-labelledby="titulo-12">
+        <p class="eyebrow">Pruebas de resiliencia, caos y estrés</p>
+        <h2 id="titulo-12">Escenarios y estado de ejecución</h2>
+        <table class="scenarios" aria-label="Escenarios de prueba y métricas">
+          <thead><tr><th scope="col">Escenario</th><th scope="col">Qué comprobar</th><th scope="col">Estado</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Caída de una réplica A, B o C</th><td>Continuidad, detección, recuperación y nodo que recibe el tráfico.</td><td>Medida por separado para A1, B1 y C1.</td></tr>
+            <tr><th scope="row">Caída del primario de cada BD</th><td>Promoción, recuperación de escrituras y verificación de la persistencia.</td><td>Conmutación medida en ambas bases.</td></tr>
+            <tr><th scope="row">Degradación de red</th><td>Latencia, pérdida o aislamiento. Observar timeouts, backoff y apertura del circuito.</td><td>Desconectada la red de datos de B1.</td></tr>
+            <tr><th scope="row">Sobrecarga de escrituras</th><td>TPS, latencia p95/p99, HTTP 5xx e integridad de las confirmaciones.</td><td>Ejecutada.</td></tr>
+            <tr><th scope="row">Rampa de usuarios</th><td>Mezcla de lecturas y escrituras, punto de saturación, CPU/RAM y reparto por réplica.</td><td>Ejecutada.</td></tr>
+          </tbody>
+        </table>
+        <p class="note">Campaña del 8 de diciembre de 2026 documentada en <cite>docs/resultados-pruebas.md</cite>.</p>
+      </section>
+
+      <section class="slide measurement-slide" aria-labelledby="titulo-13">
+        <p class="eyebrow">Resultados de la campaña</p>
+        <h2 id="titulo-13">Matriz de mediciones</h2>
+        <table class="matrix" aria-label="Mediciones de la campaña de Medly">
+          <thead><tr><th scope="col">Escenario</th><th scope="col">TPS</th><th scope="col">p95 / p99<br>(ms)</th><th scope="col">HTTP 5xx<br>(%)</th><th scope="col">Detección / RTO<br>(s)</th><th scope="col">Citas / auditorías<br>faltantes</th><th scope="col">CPU / RAM<br>(% / MiB)</th></tr></thead>
+          <tbody>
+            <tr data-scenario="base"><th scope="row">Línea base</th><td>39,83</td><td>119,0 / 193,8</td><td>0,00</td><td>N/A</td><td>0 / 0</td><td>140,3 / 287</td></tr>
+            <tr data-scenario="gateway"><th scope="row">Caída de A1</th><td>31,01</td><td>116,1 / 2068,2</td><td>0,31</td><td>11,95 / 3,10</td><td>0 / 0</td><td>115,2 / 292</td></tr>
+            <tr data-scenario="dominio"><th scope="row">Caída de B1</th><td>30,04</td><td>112,4 / 2763,7</td><td>0,79</td><td>13,67 / 12,49</td><td>0 / 0</td><td>143,7 / 306</td></tr>
+            <tr data-scenario="auditoria"><th scope="row">Caída de C1</th><td>33,02</td><td>107,6 / 2753,7</td><td>0,00</td><td>12,46 / 2,42</td><td>0 / 0</td><td>154,9 / 310</td></tr>
+            <tr data-scenario="postgresql"><th scope="row">Failover PostgreSQL</th><td>22,85</td><td>94,4 / 134,5</td><td>41,46</td><td>1,68 / 32,37</td><td>0 / 0</td><td>145,6 / 410</td></tr>
+            <tr data-scenario="mongodb"><th scope="row">Failover MongoDB</th><td>39,81</td><td>110,0 / 180,3</td><td>0,00</td><td>3,53 / 1,13</td><td>0 / 0</td><td>119,4 / 305</td></tr>
+            <tr data-scenario="red"><th scope="row">Aislamiento B1 ↔ PostgreSQL</th><td>33,43</td><td>128,6 / 191,7</td><td>15,16</td><td>7,32 / 10,18</td><td>0 / 0</td><td>130,4 / 349</td></tr>
+            <tr data-scenario="escrituras"><th scope="row">Sobrecarga de escrituras</th><td>104,95</td><td>992,4 / 1484,4</td><td>0,00</td><td>N/A</td><td>0 / 0</td><td>187,2 / 398</td></tr>
+            <tr data-scenario="usuarios"><th scope="row">Rampa de usuarios</th><td>28,51</td><td>1049,8 / 2195,0</td><td>0,03</td><td>N/A</td><td>0 / 0</td><td>232,1 / 393</td></tr>
+          </tbody>
+        </table>
+        <p class="note">TPS = altas HTTP 201 por segundo. RTO = primera de cinco altas consecutivas con auditoría confirmada tras la falla. CPU y RAM son máximos muestreados por contenedor.</p>
+      </section>
+
+      <section class="slide" aria-labelledby="titulo-14">
+        <p class="eyebrow">Evidencia de pruebas</p>
+        <h2 id="titulo-14">Carga y recuperación</h2>
+        <div class="grid two">
+          <figure class="placeholder"><figcaption><strong>Gráfico de la rampa</strong><span>Solicitudes/s, TPS de altas, latencias p95/p99 y HTTP 5xx por nivel de usuarios</span></figcaption></figure>
+          <figure class="placeholder"><figcaption><strong>Captura del historial de Medly</strong><span>Sección Pruebas de resiliencia. Cambio de primario de PostgreSQL con su hora y los nodos anterior y nuevo.</span></figcaption></figure>
+        </div>
+        <p class="note">La carga mixta se estabilizó en unas 166 solicitudes/s entre 30 y 100 usuarios. El p95 pasó de 321 a 1.967 ms.</p>
+        <p class="note">El monitor observó la promoción de PostgreSQL en 26,23 s y la elección de MongoDB en 1,82 s.</p>
+      </section>
+
+      <section class="slide dark demo" aria-labelledby="titulo-15">
+        <p class="eyebrow">Unidad 3 · Medly</p>
+        <h2 id="titulo-15">Demostración</h2>
+        <ol>
+          <li>Crear una cita y enviar una ráfaga. Mostrar los nodos que respondieron y el evento de auditoría.</li>
+          <li>Detener una réplica de B. Repetir la operación y comprobar que responde la otra instancia.</li>
+          <li>Detener el primario de PostgreSQL y observar la promoción antes de confirmar una nueva escritura.</li>
+          <li>Reincorporar ese nodo y repetir el failover con MongoDB. Consultar el historial del panel y recuperar los nodos detenidos.</li>
+        </ol>
+        <p class="note">La interfaz identifica el primario activo antes de cada prueba.</p>
+      </section>
+    </div>
+  </main>
+
+  <nav class="controls" aria-label="Controles de presentación">
+    <button type="button" id="anterior" aria-label="Diapositiva anterior">←</button>
+    <span class="position" id="posicion" aria-live="polite"></span>
+    <button type="button" id="siguiente" aria-label="Diapositiva siguiente">→</button>
+    <button type="button" id="pantalla" aria-pressed="false">Pantalla completa</button>
+    <button type="button" id="imprimir">Imprimir / PDF</button>
+  </nav>
+
+  <script>
+    const deck = document.querySelector('.deck');
+    const viewport = document.querySelector('.viewport');
+    const slides = Array.from(deck.querySelectorAll('.slide'));
+    const previous = document.querySelector('#anterior');
+    const next = document.querySelector('#siguiente');
+    const position = document.querySelector('#posicion');
+    const fullscreen = document.querySelector('#pantalla');
+    let current = 0;
+
+    function fit() {
+      const scale = Math.min(viewport.clientWidth / 960, viewport.clientHeight / 540);
+      deck.style.setProperty('--scale', scale);
+    }
+
+    function show(index, updateHash = true) {
+      current = Math.max(0, Math.min(slides.length - 1, index));
+      slides.forEach((slide, number) => { slide.hidden = number !== current; });
+      previous.disabled = current === 0;
+      next.disabled = current === slides.length - 1;
+      position.textContent = `${current + 1} / ${slides.length}`;
+      if (updateHash) location.hash = `diapositiva-${current + 1}`;
+    }
+
+    function showFromHash() {
+      const match = /^#diapositiva-(\d+)$/.exec(location.hash);
+      show(match ? Number(match[1]) - 1 : 0, false);
+    }
+
+    document.documentElement.classList.add('ready');
+    showFromHash();
+    fit();
+    window.addEventListener('resize', fit);
+    window.addEventListener('hashchange', showFromHash);
+    previous.addEventListener('click', () => show(current - 1));
+    next.addEventListener('click', () => show(current + 1));
+    document.querySelector('#imprimir').addEventListener('click', () => window.print());
+
+    fullscreen.hidden = !document.fullscreenEnabled;
+    fullscreen.addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch (error) {
+        console.warn('El navegador no pudo cambiar a pantalla completa.', error);
+      }
+    });
+    document.addEventListener('fullscreenchange', () => {
+      fullscreen.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
+      fit();
+    });
+
+    window.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key === ' ' && event.target.closest?.('button')) return;
+      const destination = {
+        ArrowLeft: current - 1, PageUp: current - 1, ArrowRight: current + 1,
+        PageDown: current + 1, ' ': current + 1, Home: 0, End: slides.length - 1,
+      }[event.key];
+      if (typeof destination !== 'number') return;
+      event.preventDefault();
+      if (destination >= 0 && destination < slides.length) show(destination);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,111 @@
+@startuml
+!pragma layout smetana
+title Medly — Topología desplegada de la Unidad 3
+top to bottom direction
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam defaultFontName Arial
+skinparam defaultFontSize 13
+skinparam ArrowColor #315475
+skinparam packageBorderColor #8AA8C2
+skinparam componentBorderColor #5E82A2
+skinparam componentBackgroundColor #FFFFFF
+skinparam databaseBorderColor #5E82A2
+skinparam databaseBackgroundColor #FFFFFF
+
+actor "Navegador / cliente REST" as Cliente
+
+node "Host único · Docker Engine" as Host {
+  component "Controlador opcional del host\nmonitor/control.py · Linux / WSL" as Control #EDF4FC
+
+  rectangle "Docker Compose · Medly" as Compose #F8FAFC {
+    package "Red frontend" as RedFrontend #EEF5FC {
+      component "frontend · Nginx :8080\nSirve la SPA HTML / CSS / JavaScript" as Frontend
+    }
+
+    package "Red servicios · interna" as RedServicios #EEF5FC {
+      rectangle "haproxy · un contenedor en frontend y servicios" as HAProxy #E2EEF9 {
+        component "Entrada HTTP :8080\nRound robin para A" as PuertoA
+        component "Dominio :5000\nRound robin para B" as PuertoB
+        component "Auditoría :6001\nRound robin para C" as PuertoC
+        component "Estado interno :8404\n/stats;csv" as Estadisticas
+      }
+
+      rectangle "A · API Gateway · Node.js + Express" as A #F8FAFC {
+        component "gateway-a1\n:8080" as A1
+        component "gateway-a2\n:8080" as A2
+      }
+
+      rectangle "B · Dominio · FastAPI · sin estado\nRedes servicios y postgresql" as B #F8FAFC {
+        component "modulo-b · B1\n:5000" as B1
+        component "modulo-b2 · B2\n:5000" as B2
+      }
+
+      rectangle "C · Auditoría · Spring Boot · sin estado\nRedes servicios y mongodb" as C #F8FAFC {
+        component "modulo-c · C1\n:6001" as C1
+        component "modulo-c2 · C2\n:6001" as C2
+      }
+
+      component "monitor · Python :8090\nRedes servicios y postgresql\nHistorial en volumen monitor_data" as Monitor
+    }
+
+    package "Red postgresql · interna" as RedPostgreSQL #E9F5F2 {
+      component "pg-router :5432 · HAProxy TCP\nGET /primary de Patroni en :8008\nEnvía conexiones al primario activo" as RouterPG
+      component "db-init · inicializador SQL\ncitas: HASH(cita_id), 4 particiones" as InitPG
+      database "db-relacional\nPostgreSQL :5432 + Patroni :8008\nVolumen pgdata" as PG1
+      database "db-replica\nPostgreSQL :5432 + Patroni :8008\nVolumen pgdata_replica" as PG2
+      component "etcd :2379 · coordinación Patroni\nVolumen etcd_data" as Etcd
+    }
+
+    package "Red mongodb · interna" as RedMongo #E9F5F2 {
+      component "mongo-init\nInicializa rs0 y medly_audit" as InitMongo
+      rectangle "Replica Set rs0 · elección por mayoría\nUn primario y dos secundarios · puerto :27017" as RS #F4FBF9 {
+        database "mongo-1\nVolumen mongo1_data" as M1
+        database "mongo-2\nVolumen mongo2_data" as M2
+        database "mongo-3\nVolumen mongo3_data" as M3
+      }
+    }
+  }
+}
+
+Cliente --> Frontend : web · 127.0.0.1:3000
+Cliente --> PuertoA : API directa · host:8081 por defecto
+Frontend --> PuertoA : /api/* · haproxy:8080
+Frontend ..> Control : /controles/* · socket Unix\n/run/medly-control/control.sock
+Control ..> Compose : Docker CLI · consulta y stop/start
+
+PuertoA --> A : pool A1 / A2\nhealth check GET /health
+A --> PuertoB : operaciones de citas
+A --> PuertoC : notificación y consulta de eventos
+PuertoB --> B : pool B1 / B2\nhealth check GET /health
+PuertoC --> C : pool C1 / C2\nhealth check GET /api/auditoria/health
+
+A ..> Monitor : GET /health\npara el dashboard
+PuertoA ..> Monitor : GET /api/dashboard/health\nsi ambos gateways están caídos
+Monitor ..> Estadisticas : disponibilidad A, B y C
+Monitor ..> PuertoC : GET /api/auditoria/topologia
+Monitor ..> RedPostgreSQL : GET /patroni en ambos nodos\nAPI Patroni :8008
+
+B --> RouterPG : consultas y escrituras de citas
+InitPG ..> RouterPG : inicialización del esquema
+RouterPG --> PG1 : si es primario
+RouterPG --> PG2 : si es primario
+PG1 <..> PG2 : streaming del primario a la réplica\nsíncrono cuando está disponible
+PG1 ..> Etcd : coordinación del líder
+PG2 ..> Etcd : coordinación del líder
+
+C --> RS : driver con los tres miembros\nretryWrites=true · w=majority
+InitMongo ..> RS : inicialización
+M1 <..> M2
+M2 <..> M3
+M1 <..> M3
+
+legend bottom
+  Línea continua · tráfico de aplicación y datos
+  Línea punteada · salud, control, respaldo, inicialización y replicación
+  Los miembros de rs0 intercambian heartbeats y el primario replica a los secundarios.
+  Los roles de PostgreSQL y MongoDB se asignan por elección.
+  Cada servicio con dos redes está dibujado una vez.
+endlegend
+@enduml
