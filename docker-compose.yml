@@ -22,7 +22,7 @@ services:
     restart: unless-stopped
     command: ["python", "/app/monitor.py"]
     volumes:
-      - ./monitor/monitor.py:/app/monitor.py:ro
+      - ./monitor/monitor.py:/app/monitor.py:ro,z
       - monitor_data:/data
     networks: [servicios, postgresql]
 
@@ -46,7 +46,7 @@ services:
       PATRONI_RESTAPI_CONNECT_ADDRESS: db-relacional:8008
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./modulo-b/database/ha/bootstrap.yml:/etc/patroni/10-bootstrap.yml:ro
+      - ./modulo-b/database/ha/bootstrap.yml:/etc/patroni/10-bootstrap.yml:ro,z
     networks: [postgresql]
     depends_on: [etcd]
     healthcheck:
@@ -70,7 +70,7 @@ services:
     image: haproxy:3.2-alpine
     restart: unless-stopped
     volumes:
-      - ./haproxy/postgresql.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./haproxy/postgresql.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro,z
     networks: [postgresql]
     depends_on: [db-relacional, db-replica]
 
@@ -85,7 +85,7 @@ services:
       PGDATABASE: postgres
       PGCONNECT_TIMEOUT: 3
     volumes:
-      - ./modulo-b/database/init:/scripts:ro
+      - ./modulo-b/database/init:/scripts:ro,z
     networks: [postgresql]
     depends_on: [pg-router]
     command:
@@ -183,7 +183,7 @@ services:
     container_name: medly-mongo-init
     restart: "no"
     volumes:
-      - ./modulo-c/database:/scripts:ro
+      - ./modulo-c/database:/scripts:ro,z
     networks: [mongodb]
     depends_on:
       mongo-1:
@@ -279,7 +279,7 @@ services:
     ports:
       - "${MEDLY_API_PORT:-8081}:8080"
     volumes:
-      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro,z
     networks: [frontend, servicios]
     depends_on:
       gateway-a1:
@@ -302,7 +302,7 @@ services:
     ports:
       - "127.0.0.1:3000:8080"
     volumes:
-      - ./monitor:/run/medly-control:ro
+      - ./monitor:/run/medly-control:ro,z
     networks: [frontend]
     depends_on:
       haproxy:

@@ -107,6 +107,37 @@ El endpoint del dashboard muestra el estado por nodo, los roles de las bases
 y el historial de cambios. La guía de entrega describe cómo habilitar los
 controles locales. [Pruebas de resiliencia](README-ENTREGA.md#probar-caídas-desde-el-dashboard)
 
+### Controles de resiliencia en Fedora
+
+En Fedora con SELinux, el etiquetado de contenedores puede bloquear la conexión
+de Nginx al socket local del controlador. Para la demostración, se incluye un
+override que desactiva el etiquetado SELinux **solo para el contenedor
+frontend**. El puerto del panel permanece ligado a `127.0.0.1`.
+
+Desde la raíz del proyecto, recrea el frontend con el override:
+
+```sh
+sg docker -c 'docker compose -f docker-compose.yml -f compose.fedora-demo.yml up -d --force-recreate frontend'
+```
+
+En otra terminal, inicia el controlador con los permisos del grupo Docker:
+
+```sh
+sg docker -c 'python3 monitor/control.py'
+```
+
+Deja esa terminal abierta mientras haces las pruebas. Luego pulsa
+**Conectar controles** en `http://localhost:3000/#resiliencia`. Puedes verificar
+la conexión con:
+
+```sh
+curl -i http://localhost:3000/controles/nodos
+```
+
+La respuesta esperada es `HTTP 200`. El override es opcional y específico para
+esta demostración local; el uso de controles desde el dashboard y sus
+consideraciones están detallados en [`README-ENTREGA.md`](./README-ENTREGA.md).
+
 ## Prueba automática del flujo completo y persistencia
 
 El script de integración construye y levanta el stack y espera a que sus servicios estén saludables antes de probar:

@@ -1,0 +1,4 @@
+services:
+  frontend:
+    security_opt:
+      - label=disable

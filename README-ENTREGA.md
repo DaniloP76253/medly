@@ -166,6 +166,31 @@ indica el resultado de las comprobaciones del monitor, que pueden tardar
 unos segundos más. El historial registra transiciones observadas por el
 monitor en `monitor_data`.
 
+### Fedora con SELinux
+
+En Fedora, SELinux puede impedir que Nginx en el contenedor se conecte al
+socket Unix del controlador que se ejecuta en el host. Para la demostración,
+el override opcional `compose.fedora-demo.yml` desactiva el etiquetado SELinux
+solo para el contenedor frontend; no cambia el modo SELinux del sistema ni la
+configuración del resto de los servicios.
+
+Recrea el frontend con el override:
+
+```sh
+sg docker -c 'docker compose -f docker-compose.yml -f compose.fedora-demo.yml up -d --force-recreate frontend'
+```
+
+Inicia el controlador en una terminal aparte con los permisos del grupo Docker
+y déjalo ejecutándose mientras uses el panel:
+
+```sh
+sg docker -c 'python3 monitor/control.py'
+```
+
+Luego pulsa **Conectar controles**. No cierres esa terminal ni pulses Ctrl+C
+hasta terminar la demostración. El frontend solo publica su puerto en
+`127.0.0.1`; el override es específico para esta demostración local.
+
 ```sh
 python3 -m unittest discover -s tests -p 'test_dashboard.py'
 ```
